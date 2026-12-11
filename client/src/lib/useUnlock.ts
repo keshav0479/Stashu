@@ -106,7 +106,9 @@ export function useUnlock(stashId: string) {
       cachedSealedPackage = null;
       if (stash.blobFormat === STASH_BLOB_FORMAT && stash.generatedPreview?.kind === 'text-peek') {
         if (!stash.sealedBlobUrl || !stash.blobSha256) {
-          throw new Error('Sealed stash package metadata is missing');
+          throw new Error(
+            'We couldn’t check this file, so paying is off. Ask the seller for a new link.'
+          );
         }
         const sealedPackage = await fetchFromBlossomWithFallback(
           stash.sealedBlobUrl,
@@ -114,7 +116,9 @@ export function useUnlock(stashId: string) {
           stash.fileSize + MAX_SEALED_PACKAGE_OVERHEAD
         );
         if (!verifySealedStashPackageBundle(stash, sealedPackage)) {
-          throw new Error('Sealed stash package verification failed');
+          throw new Error(
+            'We couldn’t check this file, so paying is off. Ask the seller for a new link.'
+          );
         }
         cachedSealedPackage = { sha256: stash.blobSha256, blob: sealedPackage };
       }

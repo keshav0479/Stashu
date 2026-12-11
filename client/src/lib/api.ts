@@ -20,6 +20,18 @@ const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:3000/api';
 const INVOICE_REQUEST_TIMEOUT_MS = 15_000;
 
 /**
+ * Parse an API reply. A proxy in front of a down API answers with an HTML
+ * page, and the raw JSON parser error is no use to the person reading it.
+ */
+async function readResult<T>(response: Response): Promise<APIResponse<T>> {
+  try {
+    return await response.json();
+  } catch {
+    throw new Error('Couldn’t reach Stashu. Refresh the page to see what went through.');
+  }
+}
+
+/**
  * Create a new stash on the backend
  */
 export async function createStash(request: CreateStashRequest): Promise<CreateStashResponse> {
@@ -33,7 +45,7 @@ export async function createStash(request: CreateStashRequest): Promise<CreateSt
     body: JSON.stringify(request),
   });
 
-  const result: APIResponse<CreateStashResponse> = await response.json();
+  const result = await readResult<CreateStashResponse>(response);
 
   if (!result.success) {
     throw new Error(result.error);
@@ -47,7 +59,7 @@ export async function createStash(request: CreateStashRequest): Promise<CreateSt
  */
 export async function getStashInfo(id: string): Promise<StashPublicInfo> {
   const response = await fetch(`${API_BASE}/stash/${id}`);
-  const result: APIResponse<StashPublicInfo> = await response.json();
+  const result = await readResult<StashPublicInfo>(response);
 
   if (!result.success) {
     throw new Error(result.error);
@@ -66,7 +78,7 @@ export async function unlockStash(id: string, token: string): Promise<UnlockResp
     body: JSON.stringify({ token } as UnlockRequest),
   });
 
-  const result: APIResponse<UnlockResponse> = await response.json();
+  const result = await readResult<UnlockResponse>(response);
 
   if (!result.success) {
     throw new Error(result.error);
@@ -82,7 +94,7 @@ export async function claimStash(stashId: string, claimToken: string): Promise<U
   const response = await fetch(
     `${API_BASE}/unlock/${stashId}/claim?token=${encodeURIComponent(claimToken)}`
   );
-  const result: APIResponse<UnlockResponse> = await response.json();
+  const result = await readResult<UnlockResponse>(response);
   if (!result.success) {
     const err = new Error(result.error) as Error & { status: number };
     err.status = response.status;
@@ -96,7 +108,7 @@ export async function getDashboard(pubkey: string): Promise<DashboardResponse> {
   const response = await fetch(url, {
     headers: { Authorization: createAuthHeader(url, 'GET') },
   });
-  const result: APIResponse<DashboardResponse> = await response.json();
+  const result = await readResult<DashboardResponse>(response);
 
   if (!result.success) {
     throw new Error(result.error);
@@ -122,7 +134,7 @@ export async function getWithdrawQuote(
     body: JSON.stringify({ invoice }),
   });
 
-  const result: APIResponse<WithdrawQuoteResponse> = await response.json();
+  const result = await readResult<WithdrawQuoteResponse>(response);
 
   if (!result.success) {
     throw new Error(result.error);
@@ -149,7 +161,7 @@ export async function executeWithdraw(
     body: JSON.stringify({ invoice, lnAddress }),
   });
 
-  const result: APIResponse<WithdrawResponse> = await response.json();
+  const result = await readResult<WithdrawResponse>(response);
 
   if (!result.success) {
     throw new Error(result.error);
@@ -175,7 +187,7 @@ export async function createPayInvoice(stashId: string): Promise<PayInvoiceRespo
     throw error;
   }
 
-  const result: APIResponse<PayInvoiceResponse> = await response.json();
+  const result = await readResult<PayInvoiceResponse>(response);
 
   if (!result.success) {
     throw new Error(result.error);
@@ -190,7 +202,7 @@ export async function createPayInvoice(stashId: string): Promise<PayInvoiceRespo
 export async function checkPayStatus(stashId: string, quoteId: string): Promise<PayStatusResponse> {
   const response = await fetch(`${API_BASE}/pay/${stashId}/status/${quoteId}`);
 
-  const result: APIResponse<PayStatusResponse> = await response.json();
+  const result = await readResult<PayStatusResponse>(response);
 
   if (!result.success) {
     throw new Error(result.error);
@@ -216,7 +228,7 @@ export async function resolveLnAddress(
     body: JSON.stringify({ address, amountSats }),
   });
 
-  const result: APIResponse<LnAddressResolveResponse> = await response.json();
+  const result = await readResult<LnAddressResolveResponse>(response);
 
   if (!result.success) {
     throw new Error(result.error);
@@ -233,7 +245,7 @@ export async function getSettings(pubkey: string): Promise<SellerSettings> {
   const response = await fetch(url, {
     headers: { Authorization: createAuthHeader(url, 'GET') },
   });
-  const result: APIResponse<SellerSettings> = await response.json();
+  const result = await readResult<SellerSettings>(response);
   if (!result.success) throw new Error(result.error);
   return result.data;
 }
@@ -254,7 +266,7 @@ export async function saveSettings(
     },
     body: JSON.stringify(settings),
   });
-  const result: APIResponse<SellerSettings> = await response.json();
+  const result = await readResult<SellerSettings>(response);
   if (!result.success) throw new Error(result.error);
   return result.data;
 }
@@ -279,7 +291,7 @@ export async function toggleStashVisibility(
     body: JSON.stringify({ showInStorefront }),
   });
 
-  const result: APIResponse<{ showInStorefront: boolean }> = await response.json();
+  const result = await readResult<{ showInStorefront: boolean }>(response);
 
   if (!result.success) {
     throw new Error(result.error);
@@ -293,7 +305,7 @@ export async function toggleStashVisibility(
  */
 export async function getSellerStorefront(pubkey: string): Promise<StashPublicInfo[]> {
   const response = await fetch(`${API_BASE}/seller/${pubkey}`);
-  const result: APIResponse<StashPublicInfo[]> = await response.json();
+  const result = await readResult<StashPublicInfo[]>(response);
 
   if (!result.success) {
     throw new Error(result.error);
@@ -307,7 +319,7 @@ export async function getSettlements(pubkey: string): Promise<SettlementLogEntry
   const response = await fetch(url, {
     headers: { Authorization: createAuthHeader(url, 'GET') },
   });
-  const result: APIResponse<SettlementLogEntry[]> = await response.json();
+  const result = await readResult<SettlementLogEntry[]>(response);
   if (!result.success) throw new Error(result.error);
   return result.data;
 }
