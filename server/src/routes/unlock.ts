@@ -159,7 +159,7 @@ unlockRoutes.post('/:id', async (c) => {
     ).run(paymentId, stashId, tokenHash);
 
     // Verify and swap the token
-    const swapResult = await verifyAndSwapToken(body.token, stash.price_sats);
+    const swapResult = await verifyAndSwapToken(body.token, stash.price_sats, paymentId);
 
     if (!swapResult.success) {
       // Mark payment as failed

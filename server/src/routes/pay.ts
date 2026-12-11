@@ -1,12 +1,7 @@
 import { Hono } from 'hono';
 import { randomBytes } from 'crypto';
 import db from '../db/index.js';
-import {
-  createPaymentInvoice,
-  checkPaymentStatus,
-  mintAfterPayment,
-  verifyAndSwapToken,
-} from '../lib/cashu.js';
+import { createPaymentInvoice, checkPaymentStatus, mintAfterPayment } from '../lib/cashu.js';
 import { encrypt, decrypt } from '../lib/encryption.js';
 import type {
   PayInvoiceResponse,
@@ -84,7 +79,7 @@ payRoutes.post('/:id/invoice', async (c) => {
 });
 
 // GET /api/pay/:id/status/:quoteId — Poll payment status
-// When paid: mint tokens → swap → store seller token → return unlock data
+// When paid: mint tokens → store them as the seller token → return unlock data
 payRoutes.get('/:id/status/:quoteId', async (c) => {
   try {
     const stashId = c.req.param('id');
@@ -268,35 +263,16 @@ payRoutes.get('/:id/status/:quoteId', async (c) => {
     const windowSeconds = stash.download_window_seconds ?? DEFAULT_DOWNLOAD_WINDOW_SECONDS;
 
     try {
-      // Mint tokens from the paid invoice
-      const mintedToken = await mintAfterPayment(stash.price_sats, quoteId);
-
-      // Swap minted tokens to create seller's token
-      const swapResult = await verifyAndSwapToken(mintedToken, stash.price_sats);
-
-      if (!swapResult.success) {
-        db.prepare(`UPDATE payments SET status = 'failed' WHERE id = ?`).run(paymentId);
-        return c.json<APIResponse<never>>(
-          { success: false, error: 'Token swap failed after payment' },
-          500
-        );
-      }
-
-      // Store successful payment
-      if (!swapResult.sellerToken) {
-        db.prepare(`UPDATE payments SET status = 'failed' WHERE id = ?`).run(paymentId);
-        return c.json<APIResponse<never>>(
-          { success: false, error: 'Token swap succeeded but no seller token was returned' },
-          500
-        );
-      }
+      // Mint tokens from the paid invoice. They are the seller's token as is:
+      // only this server ever held their secrets, so there is nothing to swap
+      const sellerToken = await mintAfterPayment(stash.price_sats, quoteId, paymentId);
 
       const claimToken = randomBytes(32).toString('hex');
       const claimExpiresAt = Math.floor(Date.now() / 1000) + windowSeconds;
 
       db.prepare(
         `UPDATE payments SET status = 'paid', seller_token = ?, claim_token = ?, claim_expires_at = ?, paid_at = unixepoch() WHERE id = ?`
-      ).run(encrypt(swapResult.sellerToken), claimToken, claimExpiresAt, paymentId);
+      ).run(encrypt(sellerToken), claimToken, claimExpiresAt, paymentId);
 
       // Trigger auto-settlement check (fire-and-forget)
       tryAutoSettle(stash.seller_pubkey).catch((err) =>
@@ -317,7 +293,7 @@ payRoutes.get('/:id/status/:quoteId', async (c) => {
         },
       });
     } catch (mintError) {
-      console.error('Error minting/swapping after payment:', mintError);
+      console.error('Error minting after payment:', mintError);
       // Store quoteId so we can retry minting later (recovery)
       db.prepare(`UPDATE payments SET status = 'mint_failed', token_hash = ? WHERE id = ?`).run(
         quoteId,

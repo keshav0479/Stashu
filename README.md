@@ -149,7 +149,8 @@ after a valid unlock.
   use. Blossom stores encrypted hidden regions plus any intentionally public
   preview excerpt.
 - **Sensitive database fields** are encrypted at rest, including stash metadata,
-  blob URLs, file keys, preview proof fields, seller payment tokens, and Lightning
+  blob URLs, file keys, preview proof fields, seller payment tokens, the server
+  wallet's seed (used to restore ecash when a mint reply is lost), and Lightning
   addresses.
 - **Verified Peek integrity** checks that a public text excerpt is a literal
   segment of the hash-verified sealed blob before payment, then checks the
@@ -250,8 +251,8 @@ echo "DOMAIN=stashu.dev" >> .env
 sudo docker compose -f docker-compose.prod.yml up -d --build
 ```
 
-Back up `TOKEN_ENCRYPTION_KEY` - sellers' unwithdrawn earnings can't be decrypted without it. To
-update, `git pull` and rerun the last command.
+Back up the database and `TOKEN_ENCRYPTION_KEY` together - sellers' unwithdrawn earnings and the
+wallet seed can't be decrypted without the key. To update, `git pull` and rerun the last command.
 
 ## Roadmap
 

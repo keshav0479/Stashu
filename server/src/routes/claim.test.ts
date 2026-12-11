@@ -37,7 +37,8 @@ mock.module('../lib/cashu.js', {
     getTokenValuation: async () => ({ valueSats: 100, receivableSats: 100 }),
     getMeltQuote: async () => ({ success: true }),
     meltWithRecovery: async () => ({}),
-    checkMeltQuoteStatus: async () => ({}),
+    reconcileMelt: async () => ({}),
+    restoreSwap: async () => ({}),
   },
 });
 

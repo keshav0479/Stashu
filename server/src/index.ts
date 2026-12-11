@@ -15,7 +15,12 @@ import { requireAuth } from './middleware/auth.js';
 import { rateLimit } from './middleware/ratelimit.js';
 import { requestBodyLimit } from './middleware/requestBodyLimit.js';
 
-import { recoverPendingMelts, recoverMintFailures, cleanupStaleQuotes } from './lib/recovery.js';
+import {
+  recoverPendingMelts,
+  recoverMintFailures,
+  recoverLostSwaps,
+  cleanupStaleQuotes,
+} from './lib/recovery.js';
 
 const app = new Hono();
 
@@ -102,17 +107,23 @@ if (process.env.NODE_ENV === 'production') {
   app.get('*', serveStatic({ root: './client/dist', path: 'index.html' }));
 }
 
-// Startup recovery — resolve in-flight melts, retry failed mints, then settle
-// or clear Lightning quotes nobody polled
-recoverPendingMelts()
-  .then(() => recoverMintFailures())
-  .then(() => cleanupStaleQuotes())
-  .catch((err) => console.error('Recovery error:', err));
-
-// Keep checking for stale Lightning quotes every 5 minutes
-setInterval(() => {
-  cleanupStaleQuotes().catch((err) => console.error('Stale quote cleanup error:', err));
-}, 300_000).unref();
+// Recovery — settle melts the mint never answered, retry failed mints, credit
+// swaps whose reply was lost, then settle or clear Lightning quotes nobody
+// polled. Runs at startup and every 5 minutes.
+let recovery: Promise<void> | null = null;
+function runRecovery() {
+  // One run at a time: against a slow mint, a run can outlast the interval
+  recovery ??= recoverPendingMelts()
+    .then(() => recoverMintFailures())
+    .then(() => recoverLostSwaps())
+    .then(() => cleanupStaleQuotes())
+    .catch((err) => console.error('Recovery error:', err))
+    .finally(() => {
+      recovery = null;
+    });
+}
+runRecovery();
+setInterval(runRecovery, 300_000).unref();
 
 const port = Number(process.env.PORT) || 3000;
 console.log(`🐿️ Stashu server running on http://localhost:${port}`);

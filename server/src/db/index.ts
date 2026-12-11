@@ -373,6 +373,36 @@ const currentVersion = (
         console.log('Added blob_format column for sealed selective-reveal packages.');
       },
     },
+    {
+      version: 13,
+      name: 'add payout recovery data',
+      run: () => {
+        // What a melt spends, so it can be settled after the fact
+        db.exec(`ALTER TABLE pending_melts ADD COLUMN payment_ids TEXT DEFAULT NULL`);
+        db.exec(`ALTER TABLE pending_melts ADD COLUMN change_proof_ids TEXT DEFAULT NULL`);
+        db.exec(`ALTER TABLE pending_melts ADD COLUMN source TEXT DEFAULT NULL`);
+        db.exec(`ALTER TABLE pending_melts ADD COLUMN fee_sats INTEGER DEFAULT NULL`);
+        db.exec(`ALTER TABLE pending_melts ADD COLUMN destination TEXT DEFAULT NULL`);
+        // Which deterministic outputs an operation asked the mint to sign, so
+        // they can be restored (NUT-09) when the mint's reply is lost
+        for (const table of ['pending_melts', 'payments']) {
+          db.exec(`ALTER TABLE ${table} ADD COLUMN keyset_id TEXT DEFAULT NULL`);
+          db.exec(`ALTER TABLE ${table} ADD COLUMN counter_start INTEGER DEFAULT NULL`);
+          db.exec(`ALTER TABLE ${table} ADD COLUMN counter_count INTEGER DEFAULT NULL`);
+        }
+        db.exec(`
+          CREATE TABLE wallet_seed (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            seed TEXT NOT NULL
+          );
+          CREATE TABLE keyset_counters (
+            keyset_id TEXT PRIMARY KEY,
+            next INTEGER NOT NULL
+          );
+        `);
+        console.log('Added payout recovery columns, wallet seed and keyset counters.');
+      },
+    },
   ];
 
   // Run pending migrations in a transaction

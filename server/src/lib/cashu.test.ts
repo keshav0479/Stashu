@@ -118,7 +118,7 @@ describe('fee-aware token handling', () => {
     try {
       const { verifyAndSwapToken } = await import('./cashu.js');
       // Receivable 98 must fail against an expected 100 even though face value 102 covers it
-      const result = await verifyAndSwapToken(feeToken(), 100);
+      const result = await verifyAndSwapToken(feeToken(), 100, 'payment-test');
       assert.equal(result.success, false);
       assert.match(result.error ?? '', /does not match the price/);
       assert.ok(
@@ -182,12 +182,22 @@ describe('v2 keyset handling (mint rotation)', () => {
     });
 
   function mutableMockMint(state: { responses: Record<string, unknown>; hits: string[] }) {
-    return (async (input: RequestInfo | URL) => {
+    return (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       state.hits.push(url);
       const path = Object.keys(state.responses).find((p) => url.includes(p));
-      if (!path) return new Response('not found', { status: 404 });
-      return new Response(JSON.stringify(state.responses[path]), {
+      // Every proof the wallet asks about is unspent
+      const body = url.includes('/v1/checkstate')
+        ? {
+            states: (JSON.parse(String(init?.body)).Ys as string[]).map((Y) => ({
+              Y,
+              state: 'UNSPENT',
+              witness: null,
+            })),
+          }
+        : path && state.responses[path];
+      if (!body) return new Response('not found', { status: 404 });
+      return new Response(JSON.stringify(body), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
       });
@@ -250,9 +260,11 @@ describe('v2 keyset handling (mint rotation)', () => {
     try {
       const { meltWithRecovery } = await import('./cashu.js');
       const result = await meltWithRecovery(
-        [shortIdToken()],
+        { payments: [{ id: 'payment-test', token: shortIdToken() }], changeProofs: [] },
         'lnbc-test-invoice',
-        'seller-pubkey-test'
+        'seller-pubkey-test',
+        'manual_withdraw',
+        'seller@example.com'
       );
       // 6 sats cannot cover a 10,010-sat quote: the point is that decoding
       // SUCCEEDED and we failed on balance, not on keyset mapping.

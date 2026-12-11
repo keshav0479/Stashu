@@ -1,11 +1,7 @@
 import { Hono } from 'hono';
-import db, {
-  insertChangeProof,
-  getUnconsumedChangeProofs,
-  markChangeProofsConsumed,
-} from '../db/index.js';
+import db, { getUnconsumedChangeProofs } from '../db/index.js';
 import { getMeltQuote, meltWithRecovery } from '../lib/cashu.js';
-import { decrypt, encrypt } from '../lib/encryption.js';
+import { decrypt } from '../lib/encryption.js';
 import { resolveAddress } from '../lib/lnaddress.js';
 import type { AuthVariables } from '../middleware/auth.js';
 import type {
@@ -119,79 +115,41 @@ withdrawRoutes.post('/execute', async (c) => {
       );
     }
 
-    const tokens = tokenRows.map((r) => decrypt(r.seller_token));
-    const changeTokens = changeProofs.map((cp) => decrypt(cp.token));
-    const allTokens = [...tokens, ...changeTokens];
-    const paymentIds = tokenRows.map((r) => r.payment_id);
-    const changeProofIds = changeProofs.map((cp) => cp.id);
-    const totalSats =
-      tokenRows.reduce((sum, r) => sum + r.price_sats, 0) +
-      changeProofs.reduce((sum, cp) => sum + cp.amount_sats, 0);
+    const destination =
+      body.lnAddress ||
+      `${body.invoice.substring(0, 10)}...${body.invoice.substring(body.invoice.length - 10)}`;
 
-    // Melt all tokens (payments + change proofs) to Lightning
-    const meltResult = await meltWithRecovery(allTokens, body.invoice, pubkey);
+    // Melt all tokens (payments + change proofs) to Lightning. The melt marks
+    // them claimed, keeps the change and logs the payout once the mint has paid
+    const meltResult = await meltWithRecovery(
+      {
+        payments: tokenRows.map((r) => ({ id: r.payment_id, token: decrypt(r.seller_token) })),
+        changeProofs: changeProofs.map((cp) => ({ id: cp.id, token: decrypt(cp.token) })),
+      },
+      body.invoice,
+      pubkey,
+      'manual_withdraw',
+      destination
+    );
+
+    if (meltResult.pending) {
+      // Not a failure: the payout may still go through, and is settled when
+      // the mint knows
+      return c.json<APIResponse<never>>({ success: false, error: meltResult.error! }, 409);
+    }
 
     if (!meltResult.success) {
-      // Log failed manual withdrawal
-      const destination =
-        body.lnAddress ||
-        `${body.invoice.substring(0, 10)}...${body.invoice.substring(body.invoice.length - 10)}`;
-      db.prepare(
-        `INSERT INTO settlement_log (seller_pubkey, status, amount_sats, error, ln_address)
-         VALUES (?, 'failed', ?, ?, ?)`
-      ).run(
-        pubkey,
-        totalSats,
-        meltResult.error || 'Lightning withdrawal failed',
-        encrypt(destination)
-      );
-
       return c.json<APIResponse<never>>(
         { success: false, error: meltResult.error || 'Lightning withdrawal failed' },
         400
       );
     }
 
-    // Mark all tokens as claimed and change proofs as consumed
-    const markClaimed = db.prepare(`UPDATE payments SET claimed = 1 WHERE id = ?`);
-    const markAll = db.transaction(() => {
-      for (const id of paymentIds) {
-        markClaimed.run(id);
-      }
-    });
-    markAll();
-    if (changeProofIds.length > 0) {
-      markChangeProofsConsumed(changeProofIds);
-    }
-
-    // Persist change proofs if the mint returned excess sats. The value comes
-    // from the melt itself — re-decoding here could mis-value real change to 0
-    // and silently drop it.
-    const changeSats = meltResult.changeSats ?? 0;
-    if (meltResult.changeToken && changeSats > 0) {
-      insertChangeProof(pubkey, encrypt(meltResult.changeToken), changeSats, 'manual_withdraw');
-      console.log(
-        `💰 Persisted ${changeSats} sats of change proofs for ${pubkey.substring(0, 8)}...`
-      );
-    }
-
-    // Log successful manual withdrawal
-    const feeSats = meltResult.feeSats || 0;
-    const netSats = totalSats - feeSats;
-    const destination =
-      body.lnAddress ||
-      `${body.invoice.substring(0, 10)}...${body.invoice.substring(body.invoice.length - 10)}`;
-
-    db.prepare(
-      `INSERT INTO settlement_log (seller_pubkey, status, amount_sats, fee_sats, net_sats, ln_address)
-       VALUES (?, 'success', ?, ?, ?, ?)`
-    ).run(pubkey, totalSats, feeSats, netSats, encrypt(destination));
-
     return c.json<APIResponse<WithdrawResponse>>({
       success: true,
       data: {
         paid: true,
-        feeSats,
+        feeSats: meltResult.feeSats || 0,
         preimage: meltResult.preimage || '',
       },
     });

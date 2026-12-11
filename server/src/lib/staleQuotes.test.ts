@@ -5,7 +5,7 @@
  * A payment row only leaves 'pending' when the buyer's page polls it, so a
  * buyer who pays and then closes the tab leaves a paid quote behind. The mint
  * is mocked so each test decides what it says about a quote, and can see every
- * check, mint and swap. The rules under test: a paid quote is minted and
+ * check and mint. The rules under test: a paid quote is minted and
  * credited, an unpaid one is deleted only once its invoice has expired, a quote
  * the mint can't vouch for is kept, and nothing is ever minted twice.
  *
@@ -39,7 +39,6 @@ const mintSays = new Map<string, QuoteStatus>();
 const calls = {
   check: [] as string[],
   mint: [] as Array<{ amount: number; quote: string }>,
-  swap: [] as number[],
 };
 // While set, the cleanup's quote check or a mint waits on it, so a test can
 // line a buyer's poll up against it.
@@ -71,17 +70,19 @@ mock.module('./cashu.js', {
       mintSays.set(quote, { ...status, state: 'ISSUED' });
       return `cashuMinted-${amount}`;
     },
-    verifyAndSwapToken: async (_token: string, amount: number) => {
-      calls.swap.push(amount);
-      return { success: true, sellerToken: `cashuSeller-${amount}` };
-    },
+    // Refused the way a mint with input fees refuses freshly minted tokens
+    verifyAndSwapToken: async () => ({
+      success: false,
+      error: 'Token value does not match the price',
+    }),
     createPaymentInvoice: async () => {
       throw new Error('not in this test');
     },
     isQuoteAlreadyIssued: () => false,
     getMeltQuote: async () => ({ success: false, error: 'not in this test' }),
     meltWithRecovery: async () => ({ success: false, error: 'not in this test' }),
-    checkMeltQuoteStatus: async () => ({ state: 'UNPAID' }),
+    reconcileMelt: async () => ({ state: 'pending' }),
+    restoreSwap: async () => null,
   },
 });
 
@@ -176,7 +177,6 @@ beforeEach(() => {
   mintSays.clear();
   calls.check.length = 0;
   calls.mint.length = 0;
-  calls.swap.length = 0;
   checkGate = null;
   mintGate = null;
   mintError = null;
@@ -191,10 +191,9 @@ describe('a paid quote nobody polled', () => {
     await cleanupStaleQuotes();
 
     assert.deepEqual(calls.mint, [{ amount: PRICE, quote: 'paid-unpolled' }]);
-    assert.deepEqual(calls.swap, [PRICE]);
     const row = payment('paid-unpolled');
     assert.equal(row?.status, 'paid');
-    assert.equal(decrypt(row?.seller_token ?? ''), `cashuSeller-${PRICE}`);
+    assert.equal(decrypt(row?.seller_token ?? ''), `cashuMinted-${PRICE}`);
     assert.equal(sellerBalance(), PRICE);
   });
 
@@ -209,6 +208,21 @@ describe('a paid quote nobody polled', () => {
     assert.equal(data?.secretKey, `secret-${STASH}`);
     assert.ok(data?.claimToken, 'the buyer gets a claim token for re-downloads');
     assert.equal(calls.mint.length, 1);
+  });
+});
+
+describe('a paid quote the buyer polls', () => {
+  it('is credited with the minted tokens as they are', async () => {
+    insertQuote('polled', { ageSeconds: 60 });
+    mintSays.set('polled', paid());
+
+    const { data } = await poll('polled');
+
+    assert.equal(data?.paid, true);
+    const row = payment('polled');
+    assert.equal(row?.status, 'paid');
+    assert.equal(decrypt(row?.seller_token ?? ''), `cashuMinted-${PRICE}`);
+    assert.equal(sellerBalance(), PRICE);
   });
 });
 

@@ -1,27 +1,18 @@
 import db from '../db/index.js';
 import {
-  checkMeltQuoteStatus,
   checkMintQuoteStatus,
   isQuoteAlreadyIssued,
   mintAfterPayment,
-  verifyAndSwapToken,
+  reconcileMelt,
+  restoreSwap,
 } from './cashu.js';
-import { encrypt, decrypt } from './encryption.js';
+import type { PendingMeltRow } from './cashu.js';
+import { encrypt } from './encryption.js';
 import { tryAutoSettle } from './autosettle.js';
 
-interface PendingMeltRow {
-  id: number;
-  seller_pubkey: string;
-  quote_id: string;
-  proofs_json: string;
-  invoice: string;
-  amount_sats: number;
-  status: string;
-}
-
 /**
- * On startup, check if any melts were left in 'pending' state (server crashed mid-melt).
- * For each one, check the quote status with the mint to see if the payment actually went through.
+ * Settle melts left 'pending': the server crashed mid-melt, or the mint never
+ * answered. For each one, ask the mint whether the payment went through.
  */
 export async function recoverPendingMelts(): Promise<void> {
   const pending = db
@@ -34,31 +25,68 @@ export async function recoverPendingMelts(): Promise<void> {
 
   for (const row of pending) {
     try {
-      const result = await checkMeltQuoteStatus(row.quote_id);
-
-      if (result.state === 'PAID') {
-        // The melt actually succeeded — mark completed
-        db.prepare(`UPDATE pending_melts SET status = 'completed' WHERE id = ?`).run(row.id);
-        console.log(
-          `✅ Melt ${row.quote_id.substring(0, 8)}... was PAID (${row.amount_sats} sats). ` +
-            `Marked completed.`
-        );
-      } else if (result.state === 'UNPAID' || result.state === 'EXPIRED') {
-        // Melt never went through — proofs may still be valid
-        db.prepare(`UPDATE pending_melts SET status = 'failed' WHERE id = ?`).run(row.id);
-        console.log(
-          `❌ Melt ${row.quote_id.substring(0, 8)}... was ${result.state}. Marked failed.`
-        );
-      } else {
-        // PENDING state at the mint — still in-flight, leave for next restart
-        console.log(
-          `⏳ Melt ${row.quote_id.substring(0, 8)}... still ${result.state} at mint. Will retry.`
-        );
-      }
+      const { state } = await reconcileMelt(row);
+      console.log(`Melt ${row.quote_id.substring(0, 8)}... (${row.amount_sats} sats) is ${state}.`);
     } catch (error) {
       console.error(`⚠️ Failed to check melt ${row.quote_id.substring(0, 8)}...:`, error);
-      // Don't mark as failed — will retry next startup
+      // Stays pending — checked again on the next run
     }
+  }
+}
+
+// A failed swap is only checked once it is this old, so a reply that was
+// merely slow has had time to land at the mint.
+const LOST_SWAP_SECONDS = 60;
+
+/**
+ * Credit Cashu-token payments whose swap the mint did carry out, but whose
+ * reply was lost: the buyer's token is spent, the row says 'failed'. The
+ * outputs each swap asked for are on the row, so the mint can be asked for
+ * them. A row the mint signed nothing for is a real failure and is not asked
+ * about again.
+ */
+export async function recoverLostSwaps(): Promise<void> {
+  const failed = db
+    .prepare(
+      `SELECT p.id, p.keyset_id, p.counter_start, p.counter_count, s.seller_pubkey
+       FROM payments p
+       JOIN stashes s ON p.stash_id = s.id
+       WHERE p.status = 'failed' AND p.keyset_id IS NOT NULL AND p.created_at < ?`
+    )
+    .all(Math.floor(Date.now() / 1000) - LOST_SWAP_SECONDS) as Array<{
+    id: string;
+    keyset_id: string;
+    counter_start: number;
+    counter_count: number;
+    seller_pubkey: string;
+  }>;
+
+  for (const row of failed) {
+    let sellerToken: string | null;
+    try {
+      sellerToken = await restoreSwap(row);
+    } catch (error) {
+      console.error(`⚠️ Failed to check swap ${row.id.substring(0, 8)}...:`, error);
+      continue; // Mint unreachable — keep the row, retry next run
+    }
+
+    if (!sellerToken) {
+      db.prepare(
+        `UPDATE payments SET keyset_id = NULL, counter_start = NULL, counter_count = NULL
+         WHERE id = ?`
+      ).run(row.id);
+      continue;
+    }
+
+    db.prepare(
+      `UPDATE payments SET status = 'paid', seller_token = ?, paid_at = unixepoch()
+       WHERE id = ? AND status = 'failed'`
+    ).run(encrypt(sellerToken), row.id);
+    console.log(`  ✅ Recovered swapped payment ${row.id.substring(0, 8)}...`);
+
+    tryAutoSettle(row.seller_pubkey).catch((err) =>
+      console.error('Auto-settle failed:', err instanceof Error ? err.message : err)
+    );
   }
 }
 
@@ -78,9 +106,9 @@ function invoiceAmount(stash: { price_sats: number }): number {
 }
 
 /**
- * Mint a paid Lightning quote, swap the minted tokens into the seller's token,
+ * Mint a paid Lightning quote, store the minted tokens as the seller's token,
  * and mark the payment paid. Returns false, leaving the row as it was, when the
- * stash is missing or the swap fails; throws when minting fails.
+ * stash is missing; throws when minting fails.
  */
 async function mintAndCredit(row: LightningPaymentRow): Promise<boolean> {
   const stash = db
@@ -97,21 +125,13 @@ async function mintAndCredit(row: LightningPaymentRow): Promise<boolean> {
   const quoteId = row.token_hash;
   const amountSats = invoiceAmount(stash);
 
-  // Mint tokens from the paid invoice
-  const mintedToken = await mintAfterPayment(amountSats, quoteId);
+  // Mint tokens from the paid invoice. They are the seller's token as is:
+  // only this server ever held their secrets, so there is nothing to swap
+  const sellerToken = await mintAfterPayment(amountSats, quoteId, row.id);
 
-  // Swap minted tokens to create seller's token
-  const swapResult = await verifyAndSwapToken(mintedToken, amountSats);
-
-  if (!swapResult.success || !swapResult.sellerToken) {
-    console.error(`  ❌ Swap failed for payment ${row.id.substring(0, 8)}...: ${swapResult.error}`);
-    return false;
-  }
-
-  // Success! Update payment to 'paid' with encrypted seller token
   db.prepare(
     `UPDATE payments SET status = 'paid', seller_token = ?, paid_at = unixepoch() WHERE id = ?`
-  ).run(encrypt(swapResult.sellerToken), row.id);
+  ).run(encrypt(sellerToken), row.id);
 
   console.log(`  ✅ Recovered payment ${row.id.substring(0, 8)}... — ${amountSats} sats`);
 
@@ -123,9 +143,9 @@ async function mintAndCredit(row: LightningPaymentRow): Promise<boolean> {
 }
 
 /**
- * On startup, retry minting for payments stuck in 'mint_failed' state.
- * These are payments where the buyer's Lightning invoice was paid but the
- * server crashed before minting + swapping the Cashu tokens.
+ * Retry minting for payments stuck in 'mint_failed' state. These are payments
+ * where the buyer's Lightning invoice was paid but minting did not finish: the
+ * mint call failed, its reply was lost, or the server crashed.
  */
 export async function recoverMintFailures(): Promise<void> {
   const failed = db
@@ -141,12 +161,13 @@ export async function recoverMintFailures(): Promise<void> {
       console.log(
         `  Retrying mint for payment ${row.id.substring(0, 8)}... (quote: ${row.token_hash.substring(0, 8)}...)`
       );
-      // On failure the row stays mint_failed — will retry next startup
+      // On failure the row stays mint_failed — retried on the next run
       await mintAndCredit(row);
     } catch (error) {
       if (isQuoteAlreadyIssued(error)) {
-        // The mint issued this quote's ecash to a caller that lost it — no
-        // retry can ever succeed. Keep the row as evidence, stop retrying.
+        // The mint issued this quote's ecash and it can't be restored: it
+        // went to outputs this server never recorded. No retry can ever
+        // succeed. Keep the row as evidence, stop retrying.
         db.prepare(`UPDATE payments SET status = 'mint_lost' WHERE id = ?`).run(row.id);
         console.error(
           `  🪦 Payment ${row.id.substring(0, 8)}... marked mint_lost: quote already issued, ` +
@@ -155,7 +176,7 @@ export async function recoverMintFailures(): Promise<void> {
         continue;
       }
       console.error(`  ⚠️ Recovery failed for payment ${row.id.substring(0, 8)}...:`, error);
-      // Leave as mint_failed — will retry next startup
+      // Leave as mint_failed — retried on the next run
     }
   }
 }
@@ -196,7 +217,7 @@ async function collectPaidQuote(row: StaleQuoteRow): Promise<void> {
     console.error(`  ⚠️ Mint failed for payment ${row.id.substring(0, 8)}...:`, error);
   }
   // Paid but not credited — same as a failed mint in the pay route, so
-  // recoverMintFailures retries it on the next startup
+  // recoverMintFailures retries it on its next run
   db.prepare(`UPDATE payments SET status = 'mint_failed' WHERE id = ?`).run(row.id);
 }
 

@@ -33,6 +33,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Unresponsive Cashu mints now time out instead of leaving buyers waiting indefinitely
 - Sealed blobs are cached by hash rather than re-fetched
 - Settings page works out its initial state upfront instead of rendering once and then filling it in
+- A withdrawal the mint was slow to answer is no longer reported as failed while the Lightning payment goes through; it is settled when the mint confirms it, and no longer blocks later withdrawals
+- A token the seller already redeemed in their own wallet no longer fails every withdrawal
+- Lightning payments are credited with the tokens the mint issued, instead of swapping them a second time and dropping them if that swap failed
+- Ecash the mint issued is restored when its reply is lost, instead of being lost with it
 
 ### Security
 

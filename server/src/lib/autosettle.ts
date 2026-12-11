@@ -1,8 +1,4 @@
-import db, {
-  insertChangeProof,
-  getUnconsumedChangeProofs,
-  markChangeProofsConsumed,
-} from '../db/index.js';
+import db, { getUnconsumedChangeProofs } from '../db/index.js';
 import { resolveAddress } from './lnaddress.js';
 import { meltWithRecovery, getMeltQuote } from './cashu.js';
 import { decrypt, encrypt } from './encryption.js';
@@ -142,60 +138,20 @@ export async function tryAutoSettle(sellerPubkey: string): Promise<void> {
       return;
     }
 
-    // 5. Melt tokens to pay the invoice
-    const tokenStrings = tokens.map((t) => decrypt(t.seller_token));
-    const changeTokenStrings = changeProofs.map((cp) => decrypt(cp.token));
-    const allTokenStrings = [...tokenStrings, ...changeTokenStrings];
-    const meltResult = await meltWithRecovery(allTokenStrings, finalInvoice, sellerPubkey);
+    // 5. Melt tokens to pay the invoice. The melt marks them claimed, keeps
+    // the change and logs the payout, now or once the mint has answered
+    const meltResult = await meltWithRecovery(
+      {
+        payments: tokens.map((t) => ({ id: t.id, token: decrypt(t.seller_token) })),
+        changeProofs: changeProofs.map((cp) => ({ id: cp.id, token: decrypt(cp.token) })),
+      },
+      finalInvoice,
+      sellerPubkey,
+      'auto_settle',
+      lnAddress
+    );
 
-    if (!meltResult.success) {
-      logSettlement(sellerPubkey, 'failed', {
-        amount: totalBalance,
-        fee: tempQuote.feeSats,
-        net: netAmount,
-        lnAddress: lnAddress,
-        error: meltResult.error || 'Melt failed (Lightning payment error)',
-      });
-      return;
-    }
-
-    // 6. Mark all tokens as claimed
-    const markClaimed = db.prepare('UPDATE payments SET claimed = 1 WHERE id = ?');
-    const markAll = db.transaction(() => {
-      for (const token of tokens) {
-        markClaimed.run(token.id);
-      }
-    });
-    markAll();
-
-    // Also mark change proofs as consumed
-    if (changeProofs.length > 0) {
-      markChangeProofsConsumed(changeProofs.map((cp) => cp.id));
-    }
-
-    // Persist change proofs if the mint returned excess sats. The value comes
-    // from the melt itself — re-decoding here could mis-value real change to 0
-    // and silently drop it.
-    const meltChangeSats = meltResult.changeSats ?? 0;
-    if (meltResult.changeToken && meltChangeSats > 0) {
-      insertChangeProof(
-        sellerPubkey,
-        encrypt(meltResult.changeToken),
-        meltChangeSats,
-        'auto_settle'
-      );
-      console.log(
-        `💰 Auto-settle: persisted ${meltChangeSats} sats of change proofs for ${sellerPubkey.substring(0, 8)}...`
-      );
-    }
-
-    // 7. Log success
-    logSettlement(sellerPubkey, 'success', {
-      amount: totalBalance,
-      fee: tempQuote.feeSats,
-      net: netAmount,
-      lnAddress: lnAddress,
-    });
+    if (!meltResult.success) return;
 
     const redacted = lnAddress.includes('@')
       ? `***@${lnAddress.slice(lnAddress.indexOf('@') + 1)}`
