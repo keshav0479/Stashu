@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import db from '../db/index.js';
+import db, { getUnconsumedChangeProofs } from '../db/index.js';
 import { decrypt } from '../lib/encryption.js';
 import type { AuthVariables } from '../middleware/auth.js';
 import type {
@@ -64,7 +64,12 @@ dashboardRoutes.get('/:pubkey', async (c) => {
     }>;
 
     const tokens = tokenRows.map((r) => decrypt(r.seller_token));
-    const totalSats = tokenRows.reduce((sum, r) => sum + r.price_sats, 0);
+    // Change left over from an earlier payout is part of the balance too.
+    const changeSats = getUnconsumedChangeProofs(pubkey).reduce(
+      (sum, cp) => sum + cp.amount_sats,
+      0
+    );
+    const totalSats = tokenRows.reduce((sum, r) => sum + r.price_sats, 0) + changeSats;
 
     const settingsRow = db
       .prepare('SELECT storefront_enabled FROM seller_settings WHERE pubkey = ?')

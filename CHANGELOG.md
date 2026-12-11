@@ -37,6 +37,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A token the seller already redeemed in their own wallet no longer fails every withdrawal
 - Lightning payments are credited with the tokens the mint issued, instead of swapping them a second time and dropping them if that swap failed
 - Ecash the mint issued is restored when its reply is lost, instead of being lost with it
+- The dashboard balance includes change left over from an earlier withdrawal, so the rest can be withdrawn without waiting for a new sale
 
 ### Security
 
