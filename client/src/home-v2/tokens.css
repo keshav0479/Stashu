@@ -1,0 +1,8 @@
+/* Home v2 shell. The --v2-* tokens live on :root in index.css. */
+.home-v2 {
+  /* clip, not hidden: keeps the sticky How it works stage working. */
+  overflow-x: clip;
+  background: var(--v2-bone);
+  color: var(--v2-ink);
+  font-family: var(--v2-body);
+}
