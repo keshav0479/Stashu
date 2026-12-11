@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { createHash, randomBytes } from 'crypto';
 import db from '../db/index.js';
 import { getTokenValuation, verifyAndSwapToken } from '../lib/cashu.js';
+import { checkLostSwap, LOST_SWAP_SECONDS } from '../lib/recovery.js';
 import { encrypt, decrypt } from '../lib/encryption.js';
 import { tryAutoSettle } from '../lib/autosettle.js';
 import { rateLimit } from '../middleware/ratelimit.js';
@@ -15,6 +16,9 @@ import { DEFAULT_DOWNLOAD_WINDOW_SECONDS } from '../../../shared/types.js';
 import type { StashRow, PaymentRow } from '../db/types.js';
 
 export const unlockRoutes = new Hono();
+
+const PAYMENT_CHECKING =
+  'We’re checking with the mint whether your token went through. Keep this page open, it unlocks by itself. You won’t be charged twice.';
 
 function decryptPreviewSecret(value: string | null): StashProofSecret | undefined {
   return value ? (JSON.parse(decrypt(value)) as StashProofSecret) : undefined;
@@ -71,11 +75,34 @@ unlockRoutes.post('/:id', async (c) => {
     const paymentId = `${stashId}-${tokenHash}`;
 
     // Check if payment already exists
-    const existingPayment = db
+    let existingPayment = db
       .prepare('SELECT * FROM payments WHERE id = ?')
       .get(paymentId) as PaymentRow | null;
 
-    if (existingPayment) {
+    // A swap that got no answer: once no request can still be on its way, ask
+    // the mint what it did. If it took nothing, the token is still good and is
+    // swapped again below on the same row.
+    let retrySwap = false;
+    if (
+      existingPayment?.status === 'pending' &&
+      existingPayment.created_at < Math.floor(Date.now() / 1000) - LOST_SWAP_SECONDS
+    ) {
+      let outcome: 'paid' | 'unsigned' | null = null;
+      try {
+        outcome = await checkLostSwap({ ...existingPayment, seller_pubkey: stash.seller_pubkey });
+      } catch (error) {
+        console.error('Lost swap check failed:', error);
+      }
+      if (outcome === 'paid') {
+        existingPayment = db
+          .prepare('SELECT * FROM payments WHERE id = ?')
+          .get(paymentId) as PaymentRow;
+      } else if (outcome === 'unsigned') {
+        retrySwap = true;
+      }
+    }
+
+    if (existingPayment && !retrySwap) {
       if (existingPayment.status === 'paid') {
         // Already paid - return the key (idempotent). Regenerate the claim token if
         // missing/expired. NOTE: re-submitting the original payment token deliberately
@@ -110,13 +137,7 @@ unlockRoutes.post('/:id', async (c) => {
           },
         });
       } else if (existingPayment.status === 'pending') {
-        return c.json<APIResponse<never>>(
-          {
-            success: false,
-            error: 'Payment is processing, please wait',
-          },
-          409
-        );
+        return c.json<APIResponse<never>>({ success: false, error: PAYMENT_CHECKING }, 409);
       } else {
         return c.json<APIResponse<never>>(
           {
@@ -150,17 +171,35 @@ unlockRoutes.post('/:id', async (c) => {
       );
     }
 
-    // Create pending payment record
-    db.prepare(
-      `
+    // Create pending payment record, or start the same one over
+    if (retrySwap) {
+      // Only one request may start it over; a second one waits like any other.
+      const restarted = db
+        .prepare(
+          `UPDATE payments SET created_at = unixepoch(), keyset_id = NULL, counter_start = NULL,
+             counter_count = NULL
+           WHERE id = ? AND status = 'pending' AND created_at = ?`
+        )
+        .run(paymentId, existingPayment!.created_at);
+      if (restarted.changes === 0) {
+        return c.json<APIResponse<never>>({ success: false, error: PAYMENT_CHECKING }, 409);
+      }
+    } else {
+      db.prepare(
+        `
       INSERT INTO payments (id, stash_id, status, token_hash)
       VALUES (?, ?, 'pending', ?)
     `
-    ).run(paymentId, stashId, tokenHash);
+      ).run(paymentId, stashId, tokenHash);
+    }
 
     // Verify and swap the token
     const swapResult = await verifyAndSwapToken(body.token, stash.price_sats, paymentId);
 
+    if (!swapResult.success && swapResult.uncertain) {
+      // The mint may have taken the token: keep the row pending until it says.
+      return c.json<APIResponse<never>>({ success: false, error: PAYMENT_CHECKING }, 409);
+    }
     if (!swapResult.success) {
       // Mark payment as failed
       db.prepare(`UPDATE payments SET status = 'failed' WHERE id = ?`).run(paymentId);

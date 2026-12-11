@@ -19,7 +19,7 @@ import { LoadingPage, StatePage } from './StatePage';
 import { OpenedArt, StateArt } from './art';
 import { StageList } from './StageList';
 import './pages.css';
-import { useUnlock } from '../lib/useUnlock';
+import { pendingTokenKey, useUnlock } from '../lib/useUnlock';
 import { createPayInvoice, checkPayStatus } from '../lib/api';
 import { verifyGeneratedPreviewBundle } from '../lib/verifiedPreview';
 import { STASH_BLOB_FORMAT } from '../lib/stashPackage';
@@ -104,6 +104,20 @@ export function UnlockPage() {
       document.title = 'Stashu: sell a file for sats';
     };
   }, [stashTitle]);
+
+  // A Cashu payment still being checked when the page was left: carry on with
+  // the same token instead of asking for a new one.
+  const resumed = useRef(false);
+  useEffect(() => {
+    if (unlock.status !== 'ready' || resumed.current) return;
+    resumed.current = true;
+    const pending = localStorage.getItem(pendingTokenKey(id || ''));
+    if (!pending) return;
+    setTab('cashu');
+    setToken(pending);
+    unlock.submitToken(pending);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [unlock.status]);
 
   // After stash loads, try to recover a previous payment via claim token
   const claimAttempted = useRef(false);

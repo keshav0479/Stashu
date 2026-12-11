@@ -169,6 +169,8 @@ export interface SwapResult {
   success: boolean;
   sellerToken?: string;
   error?: string;
+  /** The swap went out but no answer came back, so the mint may have done it. */
+  uncertain?: boolean;
 }
 
 export interface MeltQuoteResult {
@@ -230,6 +232,7 @@ export async function verifyAndSwapToken(
   expectedSats: number,
   paymentId: string
 ): Promise<SwapResult> {
+  let sent = false;
   try {
     // Decode with wallet keyset context so short keyset ids resolve; reloads
     // the mint once if the cached wallet predates a keyset rotation
@@ -251,8 +254,12 @@ export async function verifyAndSwapToken(
       };
     }
 
+    const save = saveCounters('payments', paymentId);
     const newProofs = await w.receive(tokenString, {
-      onCountersReserved: saveCounters('payments', paymentId),
+      onCountersReserved: (counters) => {
+        save(counters);
+        sent = true;
+      },
     });
 
     // Encode the new proofs as a token for the seller (v4 format)
@@ -270,6 +277,8 @@ export async function verifyAndSwapToken(
     return {
       success: false,
       error: error instanceof Error ? error.message : 'Token swap failed',
+      // A refusal is final; no answer at all says nothing about the swap.
+      uncertain: sent && !(error instanceof MintOperationError),
     };
   }
 }
@@ -407,6 +416,12 @@ const failMelt = db.transaction((id: number, error: string) => {
   logFailedMelt(row.seller_pubkey, row.amount_sats, error, row.destination);
 });
 
+// Mints share no error code for a quote they don't know, only the words: cdk
+// answers 50000 "Unknown quote", Nutshell 0 "quote not found".
+const isUnknownQuote = (error: unknown): error is MintOperationError =>
+  error instanceof MintOperationError &&
+  /unknown quote|quote (\S+ )?not found/i.test(error.message);
+
 // A melt request that got no answer may still be on its way to the mint, so an
 // UNPAID quote only counts as a failed payout once the melt is this old.
 const MELT_UNANSWERED_SECONDS = 120;
@@ -417,7 +432,8 @@ const MELT_UNANSWERED_SECONDS = 120;
  *   UNPAID  - fail it once no request can still be in flight
  *   PENDING - leave it for the next check
  *   unknown - fail it; the mint has forgotten the quote
- * Throws when the mint can't be reached; the melt stays pending.
+ * Throws when the mint can't be reached or answers with any other error; the
+ * melt stays pending and is asked about again.
  */
 export async function reconcileMelt(
   row: PendingMeltRow
@@ -427,7 +443,7 @@ export async function reconcileMelt(
   try {
     quote = await w.checkMeltQuoteBolt11(row.quote_id);
   } catch (error) {
-    if (!(error instanceof MintOperationError)) throw error;
+    if (!isUnknownQuote(error)) throw error;
     // The mint no longer knows the quote, so it will never report on it.
     // Closing the melt is safe either way: if its inputs were in fact spent,
     // the next withdrawal finds them spent and closes their rows.

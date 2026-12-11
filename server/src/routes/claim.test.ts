@@ -39,6 +39,8 @@ mock.module('../lib/cashu.js', {
     meltWithRecovery: async () => ({}),
     reconcileMelt: async () => ({}),
     restoreSwap: async () => ({}),
+    checkMintQuoteStatus: async () => ({}),
+    isQuoteAlreadyIssued: () => false,
   },
 });
 

@@ -34,59 +34,80 @@ export async function recoverPendingMelts(): Promise<void> {
   }
 }
 
-// A failed swap is only checked once it is this old, so a reply that was
-// merely slow has had time to land at the mint.
-const LOST_SWAP_SECONDS = 60;
+// A swap with no answer is only checked once it is this old, so a reply that
+// was merely slow has had time to land at the mint.
+export const LOST_SWAP_SECONDS = 60;
+// After this long a swap the mint signed nothing for is given up on.
+const GIVE_UP_SWAP_SECONDS = 3600;
+
+export interface LostSwapRow {
+  id: string;
+  keyset_id: string | null;
+  counter_start: number | null;
+  counter_count: number | null;
+  seller_pubkey: string;
+}
+
+/**
+ * Ask the mint what became of a Cashu-token swap that got no answer, using the
+ * outputs saved on the row. 'paid' credits the seller; 'unsigned' means the
+ * mint took nothing, so the buyer's token is still good. Throws when the mint
+ * can't be reached.
+ */
+export async function checkLostSwap(row: LostSwapRow): Promise<'paid' | 'unsigned'> {
+  const sellerToken = await restoreSwap(row);
+  if (!sellerToken) return 'unsigned';
+
+  const credited = db
+    .prepare(
+      `UPDATE payments SET status = 'paid', seller_token = ?, paid_at = unixepoch()
+       WHERE id = ? AND status IN ('pending', 'failed')`
+    )
+    .run(encrypt(sellerToken), row.id);
+  if (credited.changes > 0) {
+    console.log(`  ✅ Recovered swapped payment ${row.id.substring(0, 8)}...`);
+    tryAutoSettle(row.seller_pubkey).catch((err) =>
+      console.error('Auto-settle failed:', err instanceof Error ? err.message : err)
+    );
+  }
+  return 'paid';
+}
 
 /**
  * Credit Cashu-token payments whose swap the mint did carry out, but whose
- * reply was lost: the buyer's token is spent, the row says 'failed'. The
- * outputs each swap asked for are on the row, so the mint can be asked for
- * them. A row the mint signed nothing for is a real failure and is not asked
- * about again.
+ * reply was lost or never handled (the server died mid-swap). A row the mint
+ * signed nothing for is a real failure and is not asked about again; a pending
+ * one is left a while first, in case its buyer comes back with the same token.
  */
 export async function recoverLostSwaps(): Promise<void> {
-  const failed = db
+  const now = Math.floor(Date.now() / 1000);
+  const rows = db
     .prepare(
-      `SELECT p.id, p.keyset_id, p.counter_start, p.counter_count, s.seller_pubkey
+      `SELECT p.id, p.status, p.created_at, p.keyset_id, p.counter_start, p.counter_count,
+              s.seller_pubkey
        FROM payments p
        JOIN stashes s ON p.stash_id = s.id
-       WHERE p.status = 'failed' AND p.keyset_id IS NOT NULL AND p.created_at < ?`
+       WHERE p.status IN ('failed', 'pending') AND p.id NOT LIKE 'ln-%'
+         AND p.keyset_id IS NOT NULL AND p.created_at < ?`
     )
-    .all(Math.floor(Date.now() / 1000) - LOST_SWAP_SECONDS) as Array<{
-    id: string;
-    keyset_id: string;
-    counter_start: number;
-    counter_count: number;
-    seller_pubkey: string;
-  }>;
+    .all(now - LOST_SWAP_SECONDS) as Array<LostSwapRow & { status: string; created_at: number }>;
 
-  for (const row of failed) {
-    let sellerToken: string | null;
+  for (const row of rows) {
+    let outcome: 'paid' | 'unsigned';
     try {
-      sellerToken = await restoreSwap(row);
+      outcome = await checkLostSwap(row);
     } catch (error) {
       console.error(`⚠️ Failed to check swap ${row.id.substring(0, 8)}...:`, error);
       continue; // Mint unreachable — keep the row, retry next run
     }
-
-    if (!sellerToken) {
-      db.prepare(
-        `UPDATE payments SET keyset_id = NULL, counter_start = NULL, counter_count = NULL
-         WHERE id = ?`
-      ).run(row.id);
-      continue;
-    }
+    if (outcome === 'paid') continue;
+    if (row.status === 'pending' && row.created_at > now - GIVE_UP_SWAP_SECONDS) continue;
 
     db.prepare(
-      `UPDATE payments SET status = 'paid', seller_token = ?, paid_at = unixepoch()
-       WHERE id = ? AND status = 'failed'`
-    ).run(encrypt(sellerToken), row.id);
-    console.log(`  ✅ Recovered swapped payment ${row.id.substring(0, 8)}...`);
-
-    tryAutoSettle(row.seller_pubkey).catch((err) =>
-      console.error('Auto-settle failed:', err instanceof Error ? err.message : err)
-    );
+      `UPDATE payments SET status = 'failed', keyset_id = NULL, counter_start = NULL,
+         counter_count = NULL
+       WHERE id = ? AND status = ?`
+    ).run(row.id, row.status);
   }
 }
 

@@ -81,7 +81,9 @@ export async function unlockStash(id: string, token: string): Promise<UnlockResp
   const result = await readResult<UnlockResponse>(response);
 
   if (!result.success) {
-    throw new Error(result.error);
+    const err = new Error(result.error) as Error & { status: number };
+    err.status = response.status;
+    throw err;
   }
 
   return result.data;

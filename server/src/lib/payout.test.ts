@@ -20,6 +20,7 @@ process.env.CASHU_REQUEST_TIMEOUT_MS = '25';
 
 import { after, beforeEach, describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { Hono } from 'hono';
 import { getDecodedToken } from '@cashu/cashu-ts';
 import { createFakeMint } from '../test/fakeMint.js';
@@ -144,6 +145,8 @@ async function unlock(stashId: string, token: string) {
   });
   return { status: response.status, body: await response.json() };
 }
+
+const hashOf = (token: string) => createHash('sha256').update(token).digest('hex');
 
 const tokenSats = (token: string) =>
   getDecodedToken(token).proofs.reduce((sum, proof) => sum + proof.amount, 0);
@@ -282,6 +285,30 @@ describe('withdrawal the mint never answered', () => {
     assert.equal(payment(sale.id)?.claimed, 0);
   });
 
+  it('stays pending when the mint answers the check with another error, and settles later with its change', async () => {
+    const sale = insertSale(128);
+    mint.state.meltOutcome = 'pending';
+    assert.equal((await withdraw(100)).status, 409);
+    const quoteId = melts()[0].quote_id;
+
+    // The payment goes through, but the next check gets an unrelated error
+    mint.payMelt(quoteId);
+    mint.refuseNext(`/v1/melt/quote/bolt11/${quoteId}`, 50000, 'Internal database error');
+    await recoverPendingMelts();
+
+    assert.deepEqual(
+      melts().map((m) => m.status),
+      ['pending']
+    );
+    assert.deepEqual(settlements(), []);
+
+    await recoverPendingMelts();
+
+    assert.equal(payment(sale.id)?.claimed, 1);
+    assert.equal(changeSats(), 27);
+    assert.deepEqual(settlements(), ['success']);
+  });
+
   it('closes a melt from before this was tracked, whose quote the mint has forgotten', async () => {
     const sale = insertSale(128);
     db.prepare(
@@ -410,14 +437,20 @@ describe('Lightning payment', () => {
 });
 
 describe('Cashu token payment', () => {
-  it('is credited when the mint swapped the token but its reply was lost', async () => {
+  it('stays pending when the swap reply is lost, and is credited by recovery', async () => {
     const stashId = insertStash(100);
     const token = mint.token(100);
     mint.lose('/v1/swap', 'reply');
 
-    const failed = await unlock(stashId, token);
-    assert.equal(failed.status, 400);
+    const first = await unlock(stashId, token);
+    assert.equal(first.status, 409);
+    assert.doesNotMatch(first.body.error, /new token/);
+    assert.match(first.body.error, /checking/);
+    assert.equal(payment(`${stashId}-${hashOf(token)}`)?.status, 'pending');
     assert.equal(mint.isSpent(getDecodedToken(token).proofs[0].secret), true);
+
+    // Sending the same token again right away just waits
+    assert.equal((await unlock(stashId, token)).status, 409);
 
     age('payments');
     await recoverLostSwaps();
@@ -428,6 +461,52 @@ describe('Cashu token payment', () => {
     // The buyer sends the same token again and gets the file
     assert.equal((await unlock(stashId, token)).status, 200);
     assert.equal((await withdraw(90)).status, 200);
+  });
+
+  it('unlocks when the buyer sends the same token again, without waiting for recovery', async () => {
+    const stashId = insertStash(100);
+    const token = mint.token(100);
+    mint.lose('/v1/swap', 'reply');
+    assert.equal((await unlock(stashId, token)).status, 409);
+
+    age('payments');
+    const again = await unlock(stashId, token);
+
+    assert.equal(again.status, 200);
+    assert.ok(again.body.data.claimToken);
+    assert.equal(payment(`${stashId}-${hashOf(token)}`)?.status, 'paid');
+    assert.equal((db.prepare('SELECT COUNT(*) AS n FROM payments').get() as { n: number }).n, 1);
+  });
+
+  it('swaps the same token again when the first request never reached the mint', async () => {
+    const stashId = insertStash(100);
+    const token = mint.token(100);
+    mint.lose('/v1/swap', 'request');
+    assert.equal((await unlock(stashId, token)).status, 409);
+    assert.equal(mint.isSpent(getDecodedToken(token).proofs[0].secret), false);
+
+    age('payments');
+    const again = await unlock(stashId, token);
+
+    assert.equal(again.status, 200);
+    assert.equal(payment(`${stashId}-${hashOf(token)}`)?.status, 'paid');
+    assert.equal(mint.isSpent(getDecodedToken(token).proofs[0].secret), true);
+  });
+
+  it('keeps an untaken token pending for its buyer for an hour, then gives up', async () => {
+    const stashId = insertStash(100);
+    const token = mint.token(100);
+    mint.lose('/v1/swap', 'request');
+    assert.equal((await unlock(stashId, token)).status, 409);
+    const id = `${stashId}-${hashOf(token)}`;
+
+    age('payments');
+    await recoverLostSwaps();
+    assert.equal(payment(id)?.status, 'pending');
+
+    db.prepare('UPDATE payments SET created_at = created_at - 3600').run();
+    await recoverLostSwaps();
+    assert.equal(payment(id)?.status, 'failed');
   });
 
   it('stays failed when the mint refused the token', async () => {

@@ -31,6 +31,10 @@ export interface UnlockState {
   claimExpiresAt: number | null;
 }
 
+/** A Cashu token the mint may already have taken, kept until the server knows. */
+export const pendingTokenKey = (stashId: string) => `stashu-pending-token-${stashId}`;
+const PENDING_RETRY_MS = 10_000;
+
 // Hash-keyed so the pre-payment download survives remounts and can never be
 // served for a different blob. Single entry keeps at most one package in memory.
 let cachedSealedPackage: { sha256: string; blob: Uint8Array } | null = null;
@@ -179,7 +183,21 @@ export function useUnlock(stashId: string) {
 
       try {
         setState((s) => ({ ...s, status: 'unlocking', error: null }));
-        const unlockResult = await unlockStash(stashId, token);
+        let unlockResult;
+        for (;;) {
+          try {
+            unlockResult = await unlockStash(stashId, token);
+            break;
+          } catch (error) {
+            if ((error as { status?: number }).status !== 409) throw error;
+            // The mint may already have this token. Keep it and send the same one
+            // again, so the buyer is never asked for a second token meanwhile.
+            localStorage.setItem(pendingTokenKey(stashId), token);
+            setState((s) => ({ ...s, error: (error as Error).message }));
+            await new Promise((resolve) => setTimeout(resolve, PENDING_RETRY_MS));
+          }
+        }
+        localStorage.removeItem(pendingTokenKey(stashId));
 
         // Store claim token for re-download
         if (unlockResult.claimToken) {
@@ -188,6 +206,7 @@ export function useUnlock(stashId: string) {
 
         await decryptAndFinish(unlockResult);
       } catch (error) {
+        localStorage.removeItem(pendingTokenKey(stashId));
         setState((s) => ({
           ...s,
           status: 'ready',

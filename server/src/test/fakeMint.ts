@@ -67,6 +67,7 @@ export function createFakeMint(url: string) {
   const spent = new Set<string>(); // by secret
   const pending = new Set<string>(); // by secret
   const losses = new Map<string, Loss>();
+  const refusals = new Map<string, { code: number; detail: string }>();
   const requests: string[] = [];
   let serial = 0;
 
@@ -200,7 +201,8 @@ export function createFakeMint(url: string) {
     }
     if (path.startsWith('/v1/melt/quote/bolt11/')) {
       const quote = meltQuotes.get(path.split('/').at(-1)!);
-      return quote ? json(quote) : refuse(20007, 'Quote not found');
+      // What cdk mints (testnut, Minibits) answer for a quote they don't know
+      return quote ? json(quote) : refuse(50000, 'Unknown quote');
     }
     if (path === '/v1/melt/bolt11') {
       const quote = meltQuotes.get(body.quote);
@@ -242,6 +244,9 @@ export function createFakeMint(url: string) {
     const loss = losses.get(path);
     losses.delete(path);
     if (loss === 'request') throw new TypeError('fetch failed');
+    const refusal = refusals.get(path);
+    refusals.delete(path);
+    if (refusal) return refuse(refusal.code, refusal.detail);
     const response = handle(path, init?.body ? JSON.parse(String(init.body)) : undefined);
     if (loss === 'reply') throw new TypeError('fetch failed');
     return response;
@@ -263,6 +268,10 @@ export function createFakeMint(url: string) {
     /** Lose the next request to `path`, or the mint's reply to it. */
     lose(path: string, what: Loss) {
       losses.set(path, what);
+    },
+    /** Answer the next request to `path` with this error instead. */
+    refuseNext(path: string, code: number, detail: string) {
+      refusals.set(path, { code, detail });
     },
     /** A buyer pays a mint quote's invoice. */
     payMintQuote(quoteId: string) {

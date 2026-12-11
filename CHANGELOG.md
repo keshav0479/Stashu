@@ -38,6 +38,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Lightning payments are credited with the tokens the mint issued, instead of swapping them a second time and dropping them if that swap failed
 - Ecash the mint issued is restored when its reply is lost, instead of being lost with it
 - The dashboard balance includes change left over from an earlier withdrawal, so the rest can be withdrawn without waiting for a new sale
+- A payout is only given up on when the mint says it doesn't know the quote; any other mint error keeps it pending, so a paid payout is still settled and its change kept
+- A Cashu payment whose mint reply was lost stays pending instead of telling the buyer to pay with a new token; the page keeps resending the same token until the mint's answer is known
 
 ### Security
 

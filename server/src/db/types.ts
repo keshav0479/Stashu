@@ -40,5 +40,9 @@ export interface PaymentRow {
   created_at: number;
   paid_at: number | null;
   claim_token: string | null;
+  // The outputs a swap or mint asked the mint for, so a lost reply can be restored
+  keyset_id: string | null;
+  counter_start: number | null;
+  counter_count: number | null;
   claim_expires_at: number | null;
 }
