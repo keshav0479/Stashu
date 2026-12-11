@@ -1,23 +1,27 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  XCircle,
+  ArrowUpRight,
   Copy,
-  Package,
-  Squirrel,
   Settings,
   Zap,
   History,
   Link as LinkIcon,
+  QrCode,
   Store,
   Plus,
 } from 'lucide-react';
-import { getDashboard, getSettlements, toggleStashVisibility } from '../lib/api';
+import { QRCodeSVG } from 'qrcode.react';
+import { getDashboard, getSettings, getSettlements, toggleStashVisibility } from '../lib/api';
 import { getPublicKeyHex, getOrCreateIdentity, hasIdentity } from '../lib/identity';
 import { useToast } from './useToast';
 import { copyToClipboard } from '../lib/clipboard';
 import { WithdrawModal } from './WithdrawModal';
 import { SettlementHistoryModal } from './SettlementHistoryModal';
+import { SiteHeader } from './SiteHeader';
+import { StatePage } from './StatePage';
+import { EmptyFolderArt, StateArt } from './art';
+import './pages.css';
 import type {
   DashboardResponse,
   SellerStashStats,
@@ -35,6 +39,8 @@ export function DashboardPage() {
   const [showWithdraw, setShowWithdraw] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [settlements, setSettlements] = useState<SettlementLogEntry[]>([]);
+  const [autoPayoutActive, setAutoPayoutActive] = useState<boolean | null>(null);
+  const [qrFor, setQrFor] = useState<string | null>(null);
   const toast = useToast();
 
   useEffect(() => {
@@ -51,7 +57,7 @@ export function DashboardPage() {
         }
       } catch (err) {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : 'Failed to load dashboard');
+          setError(err instanceof Error ? err.message : 'Couldn’t load your stashes.');
           setState('error');
         }
       }
@@ -69,6 +75,19 @@ export function DashboardPage() {
 
     loadDashboard();
     loadSettlements();
+    // Only feeds the payout nudge, so a failure just leaves it hidden.
+    (async () => {
+      try {
+        const settings = await getSettings(getPublicKeyHex());
+        if (!cancelled) {
+          setAutoPayoutActive(
+            settings.lnAddress.trim() !== '' && settings.autoWithdrawThreshold > 0
+          );
+        }
+      } catch {
+        // leaves the nudge hidden
+      }
+    })();
 
     // Poll for updates every 30 seconds
     const interval = setInterval(() => {
@@ -102,9 +121,12 @@ export function DashboardPage() {
     const success = await copyToClipboard(allTokens);
 
     if (success) {
-      toast.showToast(`Copied ${data.earnings.tokens.length} token(s)!`, 'success');
+      toast.showToast(
+        `Copied ${data.earnings.tokens.length} Cashu ${data.earnings.tokens.length === 1 ? 'token' : 'tokens'}`,
+        'success'
+      );
     } else {
-      toast.showToast('Failed to copy tokens', 'error');
+      toast.showToast('Couldn’t copy the tokens', 'error');
     }
   };
 
@@ -116,107 +138,56 @@ export function DashboardPage() {
     });
   };
 
-  // No identity state
   if (state === 'no-identity') {
     return (
-      <div className="min-h-screen bg-slate-900 flex items-center justify-center p-6">
-        <div className="max-w-md w-full text-center">
-          <div className="w-16 h-16 mx-auto mb-4 rounded-2xl bg-orange-500/20 flex items-center justify-center">
-            <Squirrel className="w-8 h-8 text-orange-400" />
-          </div>
-          <h1 className="text-2xl font-bold text-white mb-4">No Identity Found</h1>
-          <p className="text-slate-400 mb-8">
-            Create a stash first to generate your seller identity.
-          </p>
-          <Link to="/sell" className="btn-primary px-6 py-3">
-            Create a Stash
-          </Link>
-        </div>
-      </div>
+      <StatePage
+        art={<EmptyFolderArt />}
+        title="No stashes in this browser."
+        actions={
+          <>
+            <Link to="/sell" className="btn-primary">
+              Create a stash
+            </Link>
+            <Link to="/restore" className="text-link">
+              I have a recovery key
+            </Link>
+          </>
+        }
+      >
+        <p>Create one, or restore with your recovery key.</p>
+      </StatePage>
     );
   }
 
-  // Loading state — skeleton UI
   if (state === 'loading') {
     return (
-      <div className="min-h-screen bg-slate-900 py-12 px-6">
-        <div className="max-w-4xl mx-auto">
-          {/* Header skeleton */}
-          <div className="flex items-center justify-between mb-8">
-            <div>
-              <div className="skeleton h-4 w-24 mb-3" />
-              <div className="skeleton h-8 w-48" />
-            </div>
-            <div className="flex items-center gap-3">
-              <div className="skeleton h-10 w-10 rounded-xl" />
-              <div className="skeleton h-10 w-28 rounded-xl" />
-            </div>
-          </div>
-
-          {/* Earnings card skeleton */}
-          <div className="bg-slate-800/30 border border-slate-700/50 rounded-2xl p-8 mb-8">
-            <div className="flex items-center gap-12">
-              <div>
-                <div className="skeleton h-4 w-24 mb-3" />
-                <div className="skeleton h-10 w-32" />
-              </div>
-              <div className="hidden sm:block w-px h-12 bg-white/5" />
-              <div>
-                <div className="skeleton h-4 w-28 mb-3" />
-                <div className="skeleton h-8 w-20" />
-              </div>
-            </div>
-          </div>
-
-          {/* Stash list skeleton */}
-          <div className="skeleton h-6 w-28 mb-4" />
-          <div className="space-y-4">
-            {[1, 2, 3].map((i) => (
-              <div
-                key={i}
-                className="bg-slate-800/30 border border-slate-700/50 rounded-xl p-6"
-                style={{ opacity: 1 - i * 0.2 }}
-              >
-                <div className="flex items-center justify-between">
-                  <div className="flex-1">
-                    <div className="skeleton h-5 w-40 mb-2" />
-                    <div className="skeleton h-3 w-56" />
-                  </div>
-                  <div className="flex items-center gap-6">
-                    <div className="text-center">
-                      <div className="skeleton h-7 w-8 mx-auto mb-1" />
-                      <div className="skeleton h-3 w-12" />
-                    </div>
-                    <div className="text-center">
-                      <div className="skeleton h-7 w-8 mx-auto mb-1" />
-                      <div className="skeleton h-3 w-16" />
-                    </div>
-                    <div className="skeleton h-9 w-9 rounded-lg" />
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
+      <div className="page">
+        <SiteHeader compact />
+        <main className="page-main" aria-busy="true">
+          <div className="skeleton h-3 w-24 mb-4" />
+          <div className="skeleton h-12 w-64 mb-10" />
+          <div className="skeleton h-32 w-full mb-14" />
+          {[1, 2, 3].map((i) => (
+            <div key={i} className="skeleton h-16 w-full mb-3" style={{ opacity: 1 - i * 0.25 }} />
+          ))}
+        </main>
       </div>
     );
   }
 
-  // Error state
   if (state === 'error') {
     return (
-      <div className="min-h-screen bg-slate-900 flex items-center justify-center p-6">
-        <div className="max-w-md w-full text-center">
-          <div className="w-16 h-16 mx-auto mb-4 rounded-2xl bg-rose-500/20 flex items-center justify-center">
-            <XCircle className="w-8 h-8 text-rose-400" />
-          </div>
-          <h1 className="text-2xl font-bold text-white mb-4">Error Loading Dashboard</h1>
-          <p className="text-slate-400 mb-8">{error}</p>
-          <button onClick={() => window.location.reload()} className="btn-primary px-6 py-3">
-            Try Again
+      <StatePage
+        art={<StateArt kind="lost" />}
+        title="Your stashes didn’t load."
+        actions={
+          <button onClick={() => window.location.reload()} className="btn-primary">
+            Try again
           </button>
-        </div>
-      </div>
+        }
+      >
+        <p>{error}</p>
+      </StatePage>
     );
   }
 
@@ -229,20 +200,14 @@ export function DashboardPage() {
   const availableBalance = data?.earnings.totalSats || 0;
 
   return (
-    <div className="min-h-screen bg-slate-900 py-12 px-6">
-      <div className="max-w-4xl mx-auto">
-        {/* Header */}
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between mb-8 gap-4 sm:gap-0">
+    <div className="page">
+      <SiteHeader compact />
+      <main className="page-main">
+        <div className="page-head">
           <div>
-            <Link
-              to="/"
-              className="text-slate-400 hover:text-white text-sm mb-2 inline-block transition-colors"
-            >
-              ← Back to Home
-            </Link>
-            <h1 className="text-3xl font-bold text-white">Seller Dashboard</h1>
+            <h1 className="page-title">Your stashes</h1>
           </div>
-          <div className="flex items-center gap-3 w-full sm:w-auto">
+          <div className="flex items-center gap-2">
             {data?.storefrontEnabled && (
               <button
                 onClick={async () => {
@@ -250,217 +215,209 @@ export function DashboardPage() {
                   const url = `${window.location.origin}/p/${npub}`;
                   const success = await copyToClipboard(url);
                   if (success) {
-                    toast.showToast('Storefront link copied!', 'success');
+                    toast.showToast('Storefront link copied', 'success');
                   } else {
-                    toast.showToast('Failed to copy link', 'error');
+                    toast.showToast('Couldn’t copy the link', 'error');
                   }
                 }}
-                className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-700/70 bg-slate-800/60 text-slate-400 transition-all hover:border-slate-500/70 hover:bg-slate-700/70 hover:text-white"
-                title="Copy Storefront Link"
+                className="icon-button"
+                title="Copy storefront link"
+                aria-label="Copy storefront link"
               >
                 <LinkIcon className="w-5 h-5" />
               </button>
             )}
-            <Link
-              to="/settings"
-              className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-700/70 bg-slate-800/60 text-slate-400 transition-all hover:border-slate-500/70 hover:bg-slate-700/70 hover:text-white"
-              title="Settings"
-            >
+            <Link to="/settings" className="icon-button" title="Settings" aria-label="Settings">
               <Settings className="w-5 h-5" />
             </Link>
-            <Link to="/sell" className="btn-primary h-10 flex-1 px-4 py-0 text-sm sm:flex-initial">
-              <Plus className="h-4 w-4" />
-              New Stash
-            </Link>
+            {hasStashes && (
+              <Link to="/sell" className="btn-primary">
+                <Plus className="h-4 w-4" />
+                New stash
+              </Link>
+            )}
           </div>
         </div>
 
-        {/* Earnings Card */}
-        <div className="relative mb-8 rounded-2xl border border-orange-500/25 bg-linear-to-br from-orange-500/16 to-amber-500/8 p-6 sm:p-8">
-          <div className="flex flex-col gap-8">
-            <div className="flex flex-col sm:flex-row items-center justify-between gap-8 sm:gap-0">
-              <div className="flex flex-col sm:flex-row items-center gap-8 sm:gap-12 w-full sm:w-auto">
-                <div className="flex flex-col items-center sm:items-start text-center sm:text-left">
-                  <div className="flex items-center gap-2 mb-1">
-                    <p className="text-orange-300 text-sm font-medium">Total Revenue</p>
-                    <button
-                      onClick={() => setShowHistory(true)}
-                      className="p-1 text-orange-300/50 hover:text-white hover:bg-white/10 rounded-lg transition-colors"
-                      title="View Settlement History"
-                    >
-                      <History className="w-4 h-4" />
-                    </button>
-                  </div>
-                  <div className="flex items-baseline gap-2">
-                    <span className="text-4xl font-bold text-white">
-                      {totalRevenue.toLocaleString()}
-                    </span>
-                    <span className="text-xl text-orange-400">sats</span>
-                  </div>
-                </div>
-
-                <div className="hidden sm:block w-px h-12 bg-white/10" />
-                <div className="block sm:hidden w-16 h-px bg-white/10" />
-
-                <div className="flex flex-col items-center sm:items-start text-center sm:text-left">
-                  <p className="text-slate-400 text-sm font-medium mb-1">Available Balance</p>
-                  <div className="flex items-baseline gap-2">
-                    <span className="text-2xl font-bold text-slate-200">
-                      {availableBalance.toLocaleString()}
-                    </span>
-                    <span className="text-sm text-slate-500">sats</span>
-                  </div>
-                  {hasEarnings && (
-                    <p className="text-slate-500 text-xs mt-1">
-                      {data!.earnings.tokens.length} unclaimed token(s)
-                    </p>
-                  )}
-                </div>
-              </div>
-
-              {totalRevenue > 0 && (
-                <div className="flex flex-col sm:flex-row gap-3 w-full sm:w-auto">
-                  <button
-                    onClick={() => setShowWithdraw(true)}
-                    disabled={availableBalance === 0}
-                    className={`flex w-full items-center justify-center gap-2 rounded-xl border px-6 py-3 font-semibold transition-all sm:w-auto ${
-                      availableBalance === 0
-                        ? 'cursor-not-allowed border-slate-700/70 bg-slate-900/35 text-slate-500'
-                        : 'border-amber-300/20 bg-amber-500/85 text-white hover:bg-amber-500'
-                    }`}
-                  >
-                    <Zap
-                      className={`w-4 h-4 ${availableBalance === 0 ? 'text-slate-500' : 'text-white'}`}
-                    />
-                    Withdraw
-                  </button>
-                  {data!.earnings.tokens.length > 0 && (
-                    <button
-                      onClick={copyAllTokens}
-                      className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-700/70 bg-slate-800/55 px-6 py-3 font-semibold text-slate-300 transition-all hover:border-slate-500/70 hover:bg-slate-700/70 hover:text-white sm:w-auto"
-                    >
-                      <Copy className="w-4 h-4" />
-                      Copy Tokens
-                    </button>
-                  )}
-                </div>
+        <section className="ledger" aria-label="Earnings">
+          <div className="ledger-cell">
+            <p className="ledger-label">
+              Total earned
+              <button
+                onClick={() => setShowHistory(true)}
+                className="p-1 -my-1 rounded hover:text-brand transition-colors"
+                title="Withdrawals"
+                aria-label="Withdrawals"
+              >
+                <History className="w-4 h-4" />
+              </button>
+            </p>
+            <p className="ledger-value">
+              {totalRevenue.toLocaleString()}
+              <small>sats</small>
+            </p>
+          </div>
+          <div className="ledger-cell">
+            <p className="ledger-label">Ready to withdraw</p>
+            <p className="ledger-value">
+              {availableBalance.toLocaleString()}
+              <small>sats</small>
+            </p>
+            {hasEarnings && (
+              <p className="text-xs mt-1 text-[#565f4e]">
+                {data!.earnings.tokens.length} unclaimed token(s)
+              </p>
+            )}
+          </div>
+          {(availableBalance > 0 || data!.earnings.tokens.length > 0) && (
+            <div className="ledger-actions">
+              {availableBalance > 0 && (
+                <button onClick={() => setShowWithdraw(true)} className="btn-primary">
+                  <Zap className="w-4 h-4" />
+                  Withdraw
+                </button>
+              )}
+              {data!.earnings.tokens.length > 0 && (
+                <button onClick={copyAllTokens} className="btn-quiet">
+                  <Copy className="w-4 h-4" />
+                  Copy tokens
+                </button>
               )}
             </div>
+          )}
+        </section>
+        <p className="ledger-note">
+          This server holds your earnings until you withdraw them.{' '}
+          <a
+            href="https://github.com/keshav0479/Stashu#security-model"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Security model
+          </a>
+          {autoPayoutActive === false && (
+            <Link to="/settings" className="ledger-nudge">
+              Get paid automatically
+            </Link>
+          )}
+        </p>
+
+        {!hasStashes ? (
+          <div className="empty-box">
+            <EmptyFolderArt />
+            <h2>Nothing stashed yet.</h2>
+            <p>Your files and their sales will show up here.</p>
+            <Link to="/sell" className="btn-primary">
+              <Plus className="h-4 w-4" />
+              Create your first stash
+            </Link>
           </div>
-        </div>
-
-        {/* Stashes List */}
-        <div className="mb-8">
-          <h2 className="text-xl font-bold text-white mb-4">Your Stashes</h2>
-
-          {!hasStashes ? (
-            <div className="bg-slate-800/50 border border-slate-700 rounded-2xl p-8 text-center">
-              <div className="w-12 h-12 mx-auto mb-4 rounded-xl bg-slate-700 flex items-center justify-center">
-                <Package className="w-6 h-6 text-slate-400" />
-              </div>
-              <p className="text-slate-400 mb-4">No stashes yet. Create your first one!</p>
-              <Link to="/sell" className="btn-primary px-4 py-2 text-sm">
-                <Plus className="h-4 w-4" />
-                Create Stash
-              </Link>
-            </div>
-          ) : (
-            <div className="space-y-4">
-              {data!.stashes.map((stash: SellerStashStats) => (
-                <div
-                  key={stash.id}
-                  className="bg-slate-800/50 border border-slate-700 rounded-xl p-6 hover:border-slate-600 transition-colors"
-                >
-                  <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-                    <div className="flex-1 w-full sm:w-auto">
-                      <h3 className="text-lg font-semibold text-white mb-1 truncate">
-                        {stash.title}
-                      </h3>
-                      <p className="text-slate-500 text-sm">
-                        Created {formatDate(stash.createdAt)} • {stash.priceSats} sats
+        ) : (
+          <div className="stash-grid">
+            {data!.stashes.map((stash: SellerStashStats) => {
+              const url = `${window.location.origin}/s/${stash.id}`;
+              const showQr = qrFor === stash.id;
+              return (
+                <article key={stash.id} className="stash-card">
+                  <div className="stash-card-top">
+                    <img src="/art/envelope.webp" alt="" />
+                    <div className="min-w-0">
+                      <h2 title={stash.title}>{stash.title}</h2>
+                      <p className="stash-row-meta">
+                        {formatDate(stash.createdAt)} · {stash.priceSats.toLocaleString()}{' '}
+                        {stash.priceSats === 1 ? 'sat' : 'sats'}
                       </p>
                     </div>
-
-                    <div className="flex items-center gap-4 w-full sm:w-auto justify-between sm:justify-end border-t border-slate-700/50 pt-4 sm:pt-0 sm:border-0">
-                      <div className="flex gap-6">
-                        <div className="text-center">
-                          <p className="text-2xl font-bold text-white">{stash.unlockCount}</p>
-                          <p className="text-slate-500 text-xs">Unlocks</p>
-                        </div>
-
-                        <div className="text-center">
-                          <p className="text-2xl font-bold text-orange-400">
-                            {stash.totalEarned.toLocaleString()}
-                          </p>
-                          <p className="text-slate-500 text-xs">Sats earned</p>
-                        </div>
-                      </div>
-
-                      <button
-                        onClick={async () => {
-                          const newValue = !stash.showInStorefront;
-                          try {
-                            await toggleStashVisibility(stash.id, newValue);
-                            stash.showInStorefront = newValue;
-                            setData({ ...data! });
-                            toast.showToast(
-                              newValue ? 'Visible in storefront' : 'Hidden from storefront',
-                              'success'
-                            );
-                          } catch {
-                            toast.showToast('Failed to update visibility', 'error');
-                          }
-                        }}
-                        disabled={!data!.storefrontEnabled}
-                        className={`p-2 rounded-lg transition-colors ${
-                          !data!.storefrontEnabled
-                            ? 'bg-slate-800 cursor-not-allowed opacity-50'
-                            : stash.showInStorefront
-                              ? 'bg-violet-500/20 hover:bg-violet-500/30'
-                              : 'bg-slate-700 hover:bg-slate-600'
-                        }`}
-                        title={
-                          !data!.storefrontEnabled
-                            ? 'Enable your public storefront in Settings first'
-                            : stash.showInStorefront
-                              ? 'Visible in storefront — click to hide'
-                              : 'Hidden from storefront — click to show'
-                        }
-                      >
-                        <Store
-                          className={`w-5 h-5 ${
-                            !data!.storefrontEnabled
-                              ? 'text-slate-600'
-                              : stash.showInStorefront
-                                ? 'text-violet-400'
-                                : 'text-slate-500'
-                          }`}
-                        />
-                      </button>
-
-                      <button
-                        onClick={async () => {
-                          const url = `${window.location.origin}/s/${stash.id}`;
-                          const success = await copyToClipboard(url);
-                          if (success) {
-                            toast.showToast('Link copied!', 'success');
-                          } else {
-                            toast.showToast('Failed to copy link', 'error');
-                          }
-                        }}
-                        className="p-2 bg-slate-700 hover:bg-slate-600 text-white rounded-lg transition-colors"
-                        title="Copy Link"
-                      >
-                        <LinkIcon className="w-5 h-5 text-slate-300" />
-                      </button>
-                    </div>
                   </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
+
+                  {showQr ? (
+                    <div className="stash-qr">
+                      <QRCodeSVG value={url} size={148} level="M" title="Stash link QR code" />
+                      <p>Scan to open this stash.</p>
+                    </div>
+                  ) : (
+                    <dl className="stash-stats">
+                      <div>
+                        <dt>Sales</dt>
+                        <dd>{stash.unlockCount}</dd>
+                      </div>
+                      <div>
+                        <dt>Earned</dt>
+                        <dd>{stash.totalEarned.toLocaleString()}</dd>
+                      </div>
+                    </dl>
+                  )}
+
+                  <div className="stash-card-actions">
+                    <button
+                      onClick={async () => {
+                        const success = await copyToClipboard(url);
+                        if (success) {
+                          toast.showToast('Link copied', 'success');
+                        } else {
+                          toast.showToast('Couldn’t copy the link', 'error');
+                        }
+                      }}
+                      className="btn-quiet flex-1"
+                      aria-label={`Copy link to ${stash.title}`}
+                    >
+                      <LinkIcon className="w-4 h-4" />
+                      Copy link
+                    </button>
+                    <button
+                      onClick={() => setQrFor(showQr ? null : stash.id)}
+                      aria-pressed={showQr}
+                      className={`icon-button ${showQr ? 'is-on' : ''}`}
+                      title="Show QR code"
+                      aria-label={`Show QR code for ${stash.title}`}
+                    >
+                      <QrCode className="w-5 h-5" />
+                    </button>
+                    <button
+                      onClick={async () => {
+                        const newValue = !stash.showInStorefront;
+                        try {
+                          await toggleStashVisibility(stash.id, newValue);
+                          stash.showInStorefront = newValue;
+                          setData({ ...data! });
+                          toast.showToast(
+                            newValue ? 'Shown in storefront' : 'Hidden from storefront',
+                            'success'
+                          );
+                        } catch {
+                          toast.showToast('Couldn’t update. Try again.', 'error');
+                        }
+                      }}
+                      disabled={!data!.storefrontEnabled}
+                      className={`icon-button ${
+                        data!.storefrontEnabled && stash.showInStorefront ? 'is-on' : ''
+                      }`}
+                      title={
+                        !data!.storefrontEnabled
+                          ? 'Turn on your storefront in Settings first'
+                          : stash.showInStorefront
+                            ? 'In storefront. Click to hide.'
+                            : 'Not in storefront. Click to show.'
+                      }
+                      aria-label={`${stash.showInStorefront ? 'Hide' : 'Show'} ${stash.title} in storefront`}
+                    >
+                      <Store className="w-5 h-5" />
+                    </button>
+                    <Link
+                      to={`/s/${stash.id}`}
+                      className="icon-button"
+                      title="Open buyer page"
+                      aria-label={`Open buyer page for ${stash.title}`}
+                    >
+                      <ArrowUpRight className="w-5 h-5" />
+                    </Link>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </main>
 
       {/* Settlement History Modal */}
       {showHistory && (

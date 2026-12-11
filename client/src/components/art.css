@@ -1,0 +1,213 @@
+.art {
+  display: block;
+  overflow: visible;
+}
+.art-trail {
+  animation: artTrail 1.4s linear infinite;
+}
+@keyframes artTrail {
+  to {
+    stroke-dashoffset: -18;
+  }
+}
+@keyframes artBlink {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(0.55);
+    opacity: 0.4;
+  }
+}
+
+.art-acorn {
+  display: inline-block;
+  flex-shrink: 0;
+}
+.art-piece {
+  height: auto;
+  filter: drop-shadow(0 6px 7px #252b2228);
+}
+.art-keystamp {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  background: #c8b7e5;
+  border: 2.5px solid var(--v2-ink);
+  border-radius: 50%;
+  box-shadow: 0 6px 0 var(--v2-ink);
+}
+.art-keystamp img {
+  width: 62%;
+  filter: drop-shadow(0 3px 3px #252b2238);
+  transition: transform 0.5s var(--ease-soft);
+}
+.art-keystamp:hover img {
+  transform: rotate(-24deg);
+}
+.art-folder {
+  position: relative;
+  aspect-ratio: 4 / 3;
+}
+.art-folder img {
+  position: absolute;
+  filter: drop-shadow(0 5px 6px #252b2228);
+}
+.art-folder-back {
+  left: 6%;
+  top: 14%;
+  width: 88%;
+}
+.art-folder-front {
+  left: 3%;
+  top: 38%;
+  width: 94%;
+}
+.art-folder-ghost {
+  position: absolute;
+  left: 34%;
+  top: 0;
+  width: 32%;
+  height: 56%;
+  border: 2px dashed #252b2280;
+  border-radius: 6px;
+  background: #fffdf880;
+  animation: artFloat 3.4s ease-in-out infinite alternate;
+}
+.art-link {
+  position: relative;
+  aspect-ratio: 4 / 3;
+}
+.art-link svg {
+  position: absolute;
+  inset: 0;
+}
+.art-link img {
+  position: absolute;
+  right: 4%;
+  top: 0;
+  width: 46%;
+  filter: drop-shadow(0 6px 7px #252b2228);
+  animation: artFloat 3s ease-in-out infinite alternate;
+}
+@keyframes artDraw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.art-doodle {
+  position: absolute;
+  overflow: visible;
+  pointer-events: none;
+}
+.art-doodle path {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+}
+.art-doodle.is-drawn path {
+  animation: artDraw 1.1s 0.3s var(--ease-soft) forwards;
+}
+
+.art-opened {
+  position: relative;
+  aspect-ratio: 1;
+}
+.art-opened img {
+  position: absolute;
+  filter: drop-shadow(0 5px 6px #252b2228);
+}
+.art-opened-sheet {
+  left: 27%;
+  top: 2%;
+  width: 46%;
+  animation: openedSheet 1s 0.25s var(--ease-soft) both;
+}
+.art-opened-lines {
+  position: absolute;
+  left: 35%;
+  top: 14%;
+  width: 30%;
+  height: 22%;
+  background: repeating-linear-gradient(#252b2255 0 3px, transparent 3px 11px);
+  rotate: -4deg;
+  animation: openedSheet 1s 0.25s var(--ease-soft) both;
+}
+.art-opened-envelope {
+  left: 4%;
+  top: 44%;
+  width: 92%;
+}
+.art-opened-acorn {
+  right: -2%;
+  top: 22%;
+  width: 20%;
+  rotate: 16deg;
+  animation: openedPop 0.5s 1s var(--ease-soft) both;
+}
+@keyframes openedSheet {
+  from {
+    transform: translateY(70%) rotate(0);
+  }
+  to {
+    transform: translateY(0) rotate(-4deg);
+  }
+}
+@keyframes openedPop {
+  from {
+    opacity: 0;
+    scale: 0.3;
+  }
+}
+
+.art-mascot {
+  display: block;
+  aspect-ratio: 364 / 390;
+  background: url('/art/squirrel-poses.webp') 0 0 / 400% 100% no-repeat;
+  filter: drop-shadow(0 6px 7px #252b2230);
+  animation: mascotAct 7s step-end infinite;
+}
+.art-mascot.is-busy {
+  animation: mascotNibble 0.7s step-end infinite;
+}
+@keyframes mascotAct {
+  0%,
+  34%,
+  44%,
+  70%,
+  94% {
+    background-position-x: 0;
+  }
+  28%,
+  39%,
+  49% {
+    background-position-x: 33.333%;
+  }
+  56% {
+    background-position-x: 66.667%;
+  }
+  82% {
+    background-position-x: 100%;
+  }
+}
+@keyframes mascotNibble {
+  0% {
+    background-position-x: 0;
+  }
+  50% {
+    background-position-x: 33.333%;
+  }
+}
+.art-opened .art-doodle {
+  left: 2%;
+  top: 14%;
+  width: 20%;
+  height: 20%;
+  rotate: -40deg;
+  color: #252b22;
+}
+.art-opened .art-doodle path {
+  animation-delay: 1.1s !important;
+}

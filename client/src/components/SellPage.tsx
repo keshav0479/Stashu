@@ -1,7 +1,22 @@
-import { useEffect, useMemo, useState, type SyntheticEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type SyntheticEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { FileText, PartyPopper, ShieldCheck, SlidersHorizontal, Squirrel } from 'lucide-react';
+import {
+  ArrowUpRight,
+  Check,
+  Copy,
+  FileText,
+  LockKeyhole,
+  ShieldCheck,
+  SlidersHorizontal,
+  Zap,
+} from 'lucide-react';
+import { StatePage } from './StatePage';
+import { Acorn, LinkArt } from './art';
+import { StageList } from './StageList';
+import './pages.css';
 import { FileUploader } from './FileUploader';
+import { SiteHeader } from './SiteHeader';
+import '../sell.css';
 import { RecoveryTokenModal } from './RecoveryTokenModal';
 import { useToast } from './useToast';
 import { useStash } from '../lib/useStash';
@@ -29,7 +44,6 @@ type QuickExcerptPosition = 'start' | 'middle' | 'end';
 
 interface PreviewPreset {
   label: string;
-  body: string;
   lineLimit: TextLineLimit;
   maxChars: number;
   maxPreviewRatio: number;
@@ -43,22 +57,19 @@ const textEncoder = new TextEncoder();
 
 const PREVIEW_PRESETS: Record<PreviewPresetId, PreviewPreset> = {
   shorter: {
-    label: 'Shorter',
-    body: 'Best for sensitive files.',
+    label: 'Small',
     lineLimit: 4,
     maxChars: 800,
     maxPreviewRatio: 0.05,
   },
   standard: {
-    label: 'Standard',
-    body: 'Good default for prompts, notes, and docs.',
+    label: 'Medium',
     lineLimit: DEFAULT_TEXT_LINE_LIMIT,
     maxChars: DEFAULT_TEXT_MAX_CHARS,
     maxPreviewRatio: DEFAULT_TEXT_PREVIEW_RATIO,
   },
   larger: {
-    label: 'Larger',
-    body: 'Shows more before payment.',
+    label: 'Large',
     lineLimit: 20,
     maxChars: MAX_TEXT_PREVIEW_CHARS,
     maxPreviewRatio: 0.3,
@@ -147,6 +158,10 @@ function buildQuickExcerpt(
   };
 }
 
+function isValidPrice(value: string): boolean {
+  return /^\d+$/.test(value.trim()) && Number(value) > 0 && Number.isSafeInteger(Number(value));
+}
+
 function formatPercent(value: number): string {
   return Number.isInteger(value) ? `${value}%` : `${value.toFixed(1)}%`;
 }
@@ -203,7 +218,7 @@ function getExcerptStats(
 // Pre-computed confetti styles (module-level, generated once)
 const CONFETTI_STYLES = Array.from({ length: 40 }, (_, i) => ({
   left: `${Math.random() * 100}%`,
-  backgroundColor: ['#f97316', '#6366f1', '#22c55e', '#eab308', '#ec4899', '#06b6d4'][i % 6],
+  backgroundColor: ['#5b3fc4', '#f2cf5b', '#98ac81', '#c8b7e5', '#1f4a33', '#252b22'][i % 6],
   animationDelay: `${Math.random() * 1.5}s`,
   animationDuration: `${2 + Math.random() * 2}s`,
   width: `${6 + Math.random() * 8}px`,
@@ -233,6 +248,8 @@ export function SellPage() {
   const [downloadWindowSeconds, setDownloadWindowSeconds] = useState<number>(
     DEFAULT_DOWNLOAD_WINDOW_SECONDS
   );
+  const [linkCopied, setLinkCopied] = useState(false);
+  const sealingRef = useRef<HTMLDivElement>(null);
   const [showRecoveryModal, setShowRecoveryModal] = useState(() => {
     getOrCreateIdentity();
     return !hasAcknowledgedRecovery();
@@ -259,6 +276,17 @@ export function SellPage() {
     resetPreviewState();
   };
 
+  const startAnother = () => {
+    handleFileClear();
+    setTitle('');
+    setDescription('');
+    setPrice('');
+    setPriceError(null);
+    setDownloadWindowSeconds(DEFAULT_DOWNLOAD_WINDOW_SECONDS);
+    setLinkCopied(false);
+    stash.reset();
+  };
+
   const activePreviewPreset = PREVIEW_PRESETS[previewPreset];
   const textPreviewSupported = useMemo(
     () => (selectedFile ? isTextPreviewSupported(selectedFile.name, selectedFile.type) : false),
@@ -276,7 +304,7 @@ export function SellPage() {
           if (cancelled) return;
           setGeneratedPreview(null);
           setFileText(null);
-          setPreviewError('Choose text is available for files up to 1 MB');
+          setPreviewError('Pick the text works for files up to 1 MB.');
         });
         return () => {
           cancelled = true;
@@ -293,7 +321,7 @@ export function SellPage() {
         .catch((error) => {
           if (cancelled) return;
           setFileText(null);
-          setPreviewError(error instanceof Error ? error.message : 'Could not read file text');
+          setPreviewError(error instanceof Error ? error.message : 'Could not read the file text.');
         });
 
       return () => {
@@ -315,7 +343,7 @@ export function SellPage() {
       .catch((error) => {
         if (cancelled) return;
         setGeneratedPreview(null);
-        setPreviewError(error instanceof Error ? error.message : 'Could not generate preview');
+        setPreviewError(error instanceof Error ? error.message : 'Could not make the sample.');
       });
 
     return () => {
@@ -345,8 +373,8 @@ export function SellPage() {
   );
   const selectedExcerptTooLargeMessage =
     previewPreset === 'larger'
-      ? "This selection is beyond Stashu's max public preview. Pick less text. The public preview stayed unchanged."
-      : 'This selection reveals too much for the current setting. Pick less text or choose a larger setting in More control. The public preview stayed unchanged.';
+      ? 'Too much text. Pick less. Your last sample is kept.'
+      : 'Too much text. Pick less or choose a larger sample size. Your last sample is kept.';
   const activePeekExcerpt = quickExcerptPosition
     ? quickExcerpt
     : manualPeekTooLarge
@@ -385,7 +413,7 @@ export function SellPage() {
       .catch((error) => {
         if (cancelled) return;
         setGeneratedPreview(null);
-        setPreviewError(error instanceof Error ? error.message : 'Could not generate peek');
+        setPreviewError(error instanceof Error ? error.message : 'Could not make the sample.');
       });
 
     return () => {
@@ -441,18 +469,12 @@ export function SellPage() {
     displayPreviewStats &&
     (displayPreviewStats.percent >= LARGE_REVEAL_PERCENT ||
       displayPreviewStats.bytes > LARGE_REVEAL_BYTES);
-  const previewCardTitle = manualPeekTooLarge
-    ? 'Previous public preview'
-    : peekMode === 'auto'
-      ? 'Quick preview'
-      : 'Public preview';
+  const previewCardTitle = manualPeekTooLarge ? 'Current sample' : 'Sample';
   const previewCardHint = manualPeekTooLarge
-    ? 'Your latest selection was too large, so Stashu kept the last valid preview.'
+    ? null
     : peekMode === 'auto'
-      ? 'For text files, Stashu uses the start of the file. Use the Choose text option for a different sample.'
-      : quickExcerptPosition
-        ? `This sample uses the ${quickExcerptPosition} of the file. Select text for exact control.`
-        : 'This exact text will be public before payment.';
+      ? 'Buyers see the first lines. Use Pick the text to choose another part.'
+      : 'Anyone with the link can read this.';
   const fileSummaryReason =
     generatedPreview?.kind === 'file-summary'
       ? (generatedPreview.metadata as { reason?: string }).reason
@@ -460,44 +482,20 @@ export function SellPage() {
   const fileSummaryText =
     fileSummaryReason === 'unsupported-type'
       ? {
-          title: 'No text preview for this file.',
-          body: 'The file will still get a commitment check after unlock.',
+          title: 'No sample for this file.',
+          body: 'Buyers’ browsers still check the file after paying.',
         }
       : fileSummaryReason === 'decode-failed'
         ? {
-            title: 'Could not read this as text.',
-            body: 'The file will still get a commitment check after unlock.',
+            title: 'This file isn’t readable text.',
+            body: 'Buyers’ browsers still check the file after paying.',
           }
         : fileSummaryReason === 'preview-would-reveal-file'
           ? {
-              title: 'Preview skipped for this file.',
-              body: 'Showing a sample would reveal too much of the file.',
+              title: 'No sample: it would show too much of the file.',
+              body: 'Buyers’ browsers still check the file after paying.',
             }
           : null;
-
-  const peekModeInfo = useMemo(() => {
-    if (peekMode === 'auto') {
-      return {
-        title: 'Uses the start of the file',
-        body: 'Quick option for text files. Use Choose text if the start gives away too much.',
-        tone: 'public',
-      };
-    }
-
-    if (peekMode === 'excerpt') {
-      return {
-        title: 'You choose the text',
-        body: 'Only the chosen text becomes public. Stashu proves it is inside the file.',
-        tone: 'public',
-      };
-    }
-
-    return {
-      title: 'Most private',
-      body: 'Nothing from the file is shown before payment.',
-      tone: 'private',
-    };
-  }, [peekMode]);
 
   const commitExcerptSelection = (input: HTMLTextAreaElement) => {
     const start = input.selectionStart ?? 0;
@@ -537,7 +535,7 @@ export function SellPage() {
     const excerpt = buildQuickExcerpt(fileText, selectedFile.size, position, activePreviewPreset);
 
     if (!excerpt) {
-      setPreviewError('Could not find text for that quick peek');
+      setPreviewError('No text found there. Try another part.');
       return;
     }
 
@@ -548,27 +546,27 @@ export function SellPage() {
   };
 
   const handleSubmit = async () => {
-    if (!selectedFile || !title || !price) return;
+    if (!selectedFile || !title.trim() || !price) return;
 
-    const priceSats = parseInt(price, 10);
-    if (isNaN(priceSats) || priceSats <= 0) {
-      setPriceError('Please enter a valid price (must be greater than 0)');
+    const priceSats = Number(price);
+    if (!isValidPrice(price)) {
+      setPriceError('Enter a whole number of sats, greater than 0');
       return;
     }
     setPriceError(null);
 
     if (manualPeekTooLarge) {
-      setPreviewError('Pick less text or choose Larger before publishing');
+      setPreviewError('Pick less text or a larger sample size.');
       return;
     }
 
     if (peekMode === 'excerpt' && !activePeekExcerpt) {
-      setPreviewError('Choose text or switch to Auto preview');
+      setPreviewError('Pick some text, or choose First lines.');
       return;
     }
 
     await stash.createStash(selectedFile, {
-      title,
+      title: title.trim(),
       description: description || undefined,
       priceSats,
       downloadWindowSeconds,
@@ -579,6 +577,21 @@ export function SellPage() {
       peekExcerpt: activePeekExcerpt || undefined,
     });
   };
+
+  const receiptPeek =
+    peekMode !== 'none' && !previewError && displayPreviewText
+      ? displayPreviewText.slice(0, 140)
+      : '';
+  const sealing = stash.status !== 'idle' && stash.status !== 'error' && stash.status !== 'done';
+
+  useEffect(() => {
+    if (sealing) sealingRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [sealing]);
+
+  // The success view replaces the form on the same route, so start it at the top.
+  useEffect(() => {
+    if (stash.status === 'done') window.scrollTo({ top: 0, behavior: 'instant' });
+  }, [stash.status]);
 
   if (showRecoveryModal) {
     return <RecoveryTokenModal onComplete={() => setShowRecoveryModal(false)} />;
@@ -594,452 +607,473 @@ export function SellPage() {
           ))}
         </div>
 
-        <div className="min-h-screen bg-slate-900 flex items-center justify-center p-6">
-          <div className="max-w-lg w-full text-center animate-scale-in">
-            <div className="w-20 h-20 mx-auto mb-6 bg-amber-500/20 rounded-2xl flex items-center justify-center">
-              <PartyPopper className="w-10 h-10 text-amber-400" />
-            </div>
-            <h1 className="text-3xl font-bold text-white mb-4">Stash Created!</h1>
-            <p className="text-slate-400 mb-8">Share this link with buyers:</p>
-
-            <div className="bg-slate-800 rounded-xl p-4 mb-6">
-              <code className="text-orange-400 break-all">{stash.shareUrl}</code>
-            </div>
-
+        <StatePage
+          art={<LinkArt />}
+          title={
+            <>
+              It’s live. <em>Share it.</em>
+            </>
+          }
+          actions={
+            <>
+              <Link to="/dashboard" className="text-link">
+                Your stashes <ArrowUpRight size={16} />
+              </Link>
+              <button
+                onClick={startAnother}
+                className="text-sm text-muted hover:text-ink max-[480px]:min-h-11"
+              >
+                Create another stash
+              </button>
+            </>
+          }
+        >
+          <p>Anyone with this link can pay and unlock your file. Sales show up in Your stashes.</p>
+          <div className="share-link">
+            <code>{stash.shareUrl}</code>
             <button
               onClick={async () => {
                 const success = await copyToClipboard(stash.shareUrl!);
                 if (success) {
-                  toast.showToast('Link copied!', 'success');
+                  setLinkCopied(true);
+                  toast.showToast('Link copied', 'success');
                 } else {
-                  toast.showToast('Failed to copy link', 'error');
+                  toast.showToast('Couldn’t copy. Select the link and copy it.', 'error');
                 }
               }}
-              className="btn-primary px-6 py-3"
+              className="btn-primary"
             >
-              Copy Link
-            </button>
-
-            <Link
-              to="/dashboard"
-              className="block w-full mt-6 py-3 px-6 bg-slate-800 border border-slate-600 
-                       text-white font-semibold rounded-xl hover:bg-slate-700 transition-colors text-center"
-            >
-              Go to Dashboard
-            </Link>
-
-            <button
-              onClick={() => stash.reset()}
-              className="block w-full mt-3 py-3 px-6 text-slate-400 
-                       hover:text-slate-200 transition-colors text-sm"
-            >
-              Create Another Stash
+              {linkCopied ? <Check size={17} /> : <Copy size={17} />}
+              {linkCopied ? 'Copied' : 'Copy link'}
             </button>
           </div>
-        </div>
+        </StatePage>
       </>
     );
   }
 
   // Main upload form
   return (
-    <div className="min-h-screen bg-slate-900 py-12 px-6">
-      <div className="max-w-2xl mx-auto">
-        <Link
-          to={hasAcknowledgedRecovery() ? '/dashboard' : '/'}
-          className="text-slate-400 hover:text-white text-sm mb-2 inline-block transition-colors"
-        >
-          {hasAcknowledgedRecovery() ? '← Back to Dashboard' : '← Back to Home'}
-        </Link>
-        <h1 className="text-3xl font-bold text-white mb-2">Create a Stash</h1>
-        <p className="text-slate-400 mb-8">
-          Upload a file, set your price, and get a shareable link
-        </p>
-
-        {/* File Upload */}
-        <div className="mb-8">
-          <FileUploader
-            onFileSelect={handleFileSelect}
-            onFileClear={handleFileClear}
-            disabled={stash.status !== 'idle'}
-          />
-        </div>
-
-        {selectedFile && (
-          <div className="soft-appear mb-8 bg-slate-800/50 border border-slate-700 rounded-2xl p-5">
-            <div className="mb-4">
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="w-5 h-5 text-emerald-400" />
-                <h2 className="text-white font-semibold">Preview for buyers</h2>
+    <div className="seller-studio">
+      <SiteHeader compact />
+      <main className="studio-main">
+        <header className="studio-heading">
+          <h1>
+            Create a <em>stash.</em>
+          </h1>
+          <p>Add a file, name it, set a price. You get a link to share.</p>
+        </header>
+        <div className="studio-layout">
+          <div className="studio-form">
+            <fieldset disabled={sealing} className="contents">
+              <div className="studio-section-label">
+                <span aria-hidden="true">1</span>
+                <h2>Your file</h2>
               </div>
-              <p className="mt-1 text-sm text-slate-400">
-                {textPreviewSupported
-                  ? 'Choose whether buyers can see a verified sample before paying.'
-                  : 'Text previews are not available for this file type yet.'}
-              </p>
-            </div>
-
-            {!textPreviewSupported ? (
-              <div className="soft-appear flex items-start gap-3 rounded-xl border border-slate-700 bg-slate-950/50 p-4">
-                <FileText className="mt-0.5 h-5 w-5 shrink-0 text-slate-400" />
-                <div>
-                  <p className="text-sm text-slate-300">No public preview will be shown.</p>
-                  <p className="mt-1 text-xs text-slate-500">
-                    Stashu will verify the unlocked file after payment.
-                  </p>
-                </div>
+              {/* File Upload */}
+              <div className="mb-8">
+                <FileUploader
+                  onFileSelect={handleFileSelect}
+                  onFileClear={handleFileClear}
+                  disabled={stash.status !== 'idle'}
+                />
               </div>
-            ) : (
-              <>
-                <div className="mb-4 grid gap-2 sm:grid-cols-3">
-                  {[
-                    {
-                      label: 'No preview',
-                      body: 'Most private',
-                      value: 'none' as const,
-                    },
-                    {
-                      label: 'Quick preview',
-                      body: 'Start of file',
-                      value: 'auto' as const,
-                    },
-                    {
-                      label: 'Choose text',
-                      body: 'You pick it',
-                      value: 'excerpt' as const,
-                    },
-                  ].map((option) => (
-                    <button
-                      key={option.value}
-                      type="button"
-                      onClick={() => {
-                        if (option.value === peekMode) return;
 
-                        setPeekMode(option.value);
-                        setGeneratedPreview(null);
-                        setPreviewError(null);
-                        if (option.value !== 'excerpt') {
-                          setFileText(null);
-                          setQuickExcerptPosition(null);
-                          setSelectedExcerpt(null);
-                        }
-                      }}
-                      className={`rounded-xl border px-3 py-3 text-left transition-colors ${
-                        peekMode === option.value
-                          ? 'border-orange-500 bg-orange-500/10 text-white'
-                          : 'border-slate-700 bg-slate-900/40 text-slate-400 hover:border-slate-500 hover:text-white'
-                      }`}
-                    >
-                      <span className="block text-sm font-semibold">{option.label}</span>
-                      <span className="mt-1 block text-xs opacity-75">{option.body}</span>
-                    </button>
-                  ))}
-                </div>
-
-                <div
-                  className={`soft-surface mb-4 rounded-xl border p-3 ${
-                    peekModeInfo.tone === 'public'
-                      ? 'border-amber-500/30 bg-amber-500/10'
-                      : 'border-slate-700 bg-slate-950/50'
-                  }`}
-                >
-                  <p
-                    className={`text-sm font-medium ${
-                      peekModeInfo.tone === 'public' ? 'text-amber-200' : 'text-slate-200'
-                    }`}
-                  >
-                    {peekModeInfo.title}
-                  </p>
-                  <p
-                    className={`mt-1 text-xs ${
-                      peekModeInfo.tone === 'public' ? 'text-amber-100/70' : 'text-slate-500'
-                    }`}
-                  >
-                    {peekModeInfo.body}
-                  </p>
-                </div>
-
-                <div>
-                  {peekMode !== 'none' && (
-                    <div className="mb-4">
-                      <button
-                        type="button"
-                        onClick={() => setShowPreviewControls((value) => !value)}
-                        className="inline-flex items-center gap-2 text-sm font-medium text-slate-400 transition-colors hover:text-white"
-                      >
-                        <SlidersHorizontal className="h-4 w-4" />
-                        More control
-                      </button>
-
-                      {showPreviewControls && (
-                        <div className="soft-appear mt-3 rounded-xl border border-slate-700 bg-slate-950/40 p-3">
-                          <div className="grid gap-2 sm:grid-cols-3">
-                            {(Object.keys(PREVIEW_PRESETS) as PreviewPresetId[]).map((presetId) => {
-                              const preset = PREVIEW_PRESETS[presetId];
-                              return (
-                                <button
-                                  key={presetId}
-                                  type="button"
-                                  onClick={() => {
-                                    if (presetId === previewPreset) return;
-
-                                    setPreviewPreset(presetId);
-                                    setPreviewError(null);
-                                  }}
-                                  className={`rounded-lg border px-3 py-2 text-left transition-colors ${
-                                    previewPreset === presetId
-                                      ? 'border-orange-500 bg-orange-500/10 text-white'
-                                      : 'border-slate-700 text-slate-400 hover:border-slate-500 hover:text-white'
-                                  }`}
-                                >
-                                  <span className="block text-sm font-semibold">
-                                    {preset.label}
-                                  </span>
-                                  <span className="mt-1 block text-xs opacity-75">
-                                    {preset.body}
-                                  </span>
-                                </button>
-                              );
-                            })}
-                          </div>
-                          <p className="mt-3 text-xs text-slate-500">
-                            {activePreviewPreset.label}: up to {activePreviewPreset.lineLimit}{' '}
-                            lines, {activePreviewPreset.maxChars.toLocaleString()} chars, or{' '}
-                            {formatPercent(activePreviewPreset.maxPreviewRatio * 100)} of this file.
-                            Safety cap: {formatBytes(DEFAULT_TEXT_MAX_BYTES)}.
-                          </p>
-                        </div>
-                      )}
+              {selectedFile && (
+                <div className="soft-appear mb-8">
+                  <div className="mb-4">
+                    <div className="flex items-center gap-2">
+                      <ShieldCheck className="w-5 h-5 text-success" />
+                      <h2 className="text-ink font-semibold">Free sample</h2>
                     </div>
-                  )}
+                    <p className="mt-1 text-sm text-muted">
+                      {textPreviewSupported
+                        ? 'Let buyers read a short part before paying.'
+                        : 'Samples work for text files only.'}
+                    </p>
+                  </div>
 
-                  {peekMode === 'excerpt' && fileText !== null && (
-                    <div className="soft-appear">
-                      <p className="mb-2 text-xs text-slate-500">
-                        Pick a quick sample, or select text below. The public preview updates when
-                        you finish selecting.
-                      </p>
-                      <p className="mb-2 text-xs font-medium uppercase tracking-wide text-slate-500">
-                        Quick sample
-                      </p>
-                      <div className="mb-2 flex flex-wrap items-center gap-2">
+                  {!textPreviewSupported ? null : (
+                    <>
+                      <div className="mb-4 grid gap-2 sm:grid-cols-3">
                         {[
-                          { label: 'Start', value: 'start' as const },
-                          { label: 'Middle', value: 'middle' as const },
-                          { label: 'End', value: 'end' as const },
+                          { label: 'No sample', value: 'none' as const },
+                          { label: 'First lines', value: 'auto' as const },
+                          { label: 'Pick the text', value: 'excerpt' as const },
                         ].map((option) => (
                           <button
                             key={option.value}
                             type="button"
-                            onClick={() => applyQuickExcerpt(option.value)}
-                            className={`rounded-lg border px-3 py-1.5 text-sm font-medium transition-colors ${
-                              quickExcerptPosition === option.value
-                                ? 'border-orange-500 bg-orange-500/10 text-white'
-                                : 'border-slate-700 text-slate-300 hover:border-slate-500 hover:text-white'
+                            aria-pressed={peekMode === option.value}
+                            onClick={() => {
+                              if (option.value === peekMode) return;
+
+                              setPeekMode(option.value);
+                              setGeneratedPreview(null);
+                              setPreviewError(null);
+                              if (option.value !== 'excerpt') {
+                                setFileText(null);
+                                setQuickExcerptPosition(null);
+                                setSelectedExcerpt(null);
+                              }
+                            }}
+                            className={`rounded-full border-2 px-4 py-3 text-center transition-colors ${
+                              peekMode === option.value
+                                ? 'border-ink bg-ink text-paper'
+                                : 'border-line bg-paper text-muted hover:border-ink hover:text-ink'
                             }`}
                           >
-                            {option.label}
+                            <span className="block text-sm font-semibold">{option.label}</span>
                           </button>
                         ))}
                       </div>
-                      <textarea
-                        value={fileText}
-                        onMouseUp={handleExcerptSelectionCommit}
-                        onKeyUp={handleExcerptSelectionCommit}
-                        onTouchEnd={handleExcerptSelectionCommit}
-                        readOnly
-                        rows={8}
-                        className="mb-4 w-full resize-none rounded-xl border border-slate-700 bg-slate-950/70 p-4 text-sm text-slate-200 selection:bg-orange-500/30 selection:text-orange-50 focus:border-orange-500 focus:outline-none"
-                        spellCheck={false}
-                      />
-                      {selectedExcerptStats?.tooLarge && (
-                        <p className="soft-appear mb-3 rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-200">
-                          {selectedExcerptTooLargeMessage}
-                        </p>
-                      )}
-                    </div>
-                  )}
 
-                  {previewError ? (
-                    <p className="text-red-400 text-sm">{previewError}</p>
-                  ) : displayPreviewText !== undefined ? (
-                    <>
-                      <div className="soft-appear rounded-lg border border-orange-500/25 bg-orange-500/10 p-3">
-                        <div className="mb-3">
-                          <p className="text-xs font-medium uppercase tracking-wide text-orange-200/80">
-                            {previewCardTitle}
-                          </p>
-                          <p className="mt-1 text-xs text-orange-50/60">{previewCardHint}</p>
-                        </div>
-                        <pre className="h-48 overflow-auto whitespace-pre-wrap break-words text-sm leading-relaxed text-orange-50/90">
-                          {displayPreviewText || 'Empty preview'}
-                        </pre>
-                      </div>
-                      <div className="pt-3">
-                        {displayPreviewStats ? (
-                          <p className="grid grid-cols-[4rem_5.5rem_6rem] gap-2 text-xs text-slate-500">
-                            <span className="tabular-nums">
-                              {displayPreviewStats.lines} line
-                              {displayPreviewStats.lines === 1 ? '' : 's'}
-                            </span>
-                            <span className="tabular-nums">
-                              {compactCount(displayPreviewStats.chars)} chars
-                            </span>
-                            <span className="tabular-nums">
-                              {formatPercent(displayPreviewStats.percent)} public
-                            </span>
-                          </p>
-                        ) : null}
-                        {largeReveal && (
-                          <p className="soft-appear mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-100">
-                            This is a larger public peek. Anyone with the stash link can read it
-                            before paying.
-                          </p>
+                      <div>
+                        {peekMode !== 'none' && (
+                          <div className="mb-4">
+                            <button
+                              type="button"
+                              onClick={() => setShowPreviewControls((value) => !value)}
+                              aria-expanded={showPreviewControls}
+                              className="inline-flex items-center gap-2 text-sm font-medium text-muted transition-colors hover:text-ink max-[480px]:min-h-11"
+                            >
+                              <SlidersHorizontal className="h-4 w-4" />
+                              Sample size
+                            </button>
+
+                            {showPreviewControls && (
+                              <div className="soft-appear mt-3 rounded-xl border border-line bg-paper p-3">
+                                <div className="grid gap-2 sm:grid-cols-3">
+                                  {(Object.keys(PREVIEW_PRESETS) as PreviewPresetId[]).map(
+                                    (presetId) => {
+                                      const preset = PREVIEW_PRESETS[presetId];
+                                      return (
+                                        <button
+                                          key={presetId}
+                                          type="button"
+                                          aria-pressed={previewPreset === presetId}
+                                          onClick={() => {
+                                            if (presetId === previewPreset) return;
+
+                                            setPreviewPreset(presetId);
+                                            setPreviewError(null);
+                                          }}
+                                          className={`rounded-full border-2 px-4 py-2 text-center transition-colors max-[480px]:min-h-11 ${
+                                            previewPreset === presetId
+                                              ? 'border-ink bg-ink text-paper'
+                                              : 'border-line text-muted hover:border-ink hover:text-ink'
+                                          }`}
+                                        >
+                                          <span className="block text-sm font-semibold">
+                                            {preset.label}
+                                          </span>
+                                        </button>
+                                      );
+                                    }
+                                  )}
+                                </div>
+                                <p className="mt-3 text-xs text-muted">
+                                  Up to {activePreviewPreset.lineLimit} lines,{' '}
+                                  {activePreviewPreset.maxChars.toLocaleString()} characters or{' '}
+                                  {formatPercent(activePreviewPreset.maxPreviewRatio * 100)} of the
+                                  file ({formatBytes(DEFAULT_TEXT_MAX_BYTES)} max).
+                                </p>
+                              </div>
+                            )}
+                          </div>
                         )}
+
+                        {peekMode === 'excerpt' && fileText !== null && (
+                          <div className="soft-appear">
+                            <p className="mb-2 text-xs text-muted">
+                              Pick Start, Middle or End, or select text below.
+                            </p>
+                            <div className="mb-2 flex flex-wrap items-center gap-2">
+                              {[
+                                { label: 'Start', value: 'start' as const },
+                                { label: 'Middle', value: 'middle' as const },
+                                { label: 'End', value: 'end' as const },
+                              ].map((option) => (
+                                <button
+                                  key={option.value}
+                                  type="button"
+                                  onClick={() => applyQuickExcerpt(option.value)}
+                                  className={`rounded-full border-2 px-4 py-1.5 max-[480px]:min-h-11 text-sm font-medium transition-colors ${
+                                    quickExcerptPosition === option.value
+                                      ? 'border-ink bg-ink text-paper'
+                                      : 'border-line text-ink hover:border-ink hover:text-ink'
+                                  }`}
+                                >
+                                  {option.label}
+                                </button>
+                              ))}
+                            </div>
+                            <textarea
+                              value={fileText}
+                              aria-label="File text. Select the part buyers can read for free."
+                              onMouseUp={handleExcerptSelectionCommit}
+                              onKeyUp={handleExcerptSelectionCommit}
+                              onTouchEnd={handleExcerptSelectionCommit}
+                              readOnly
+                              rows={8}
+                              className="mb-4 w-full resize-none rounded-xl border border-line bg-paper p-4 text-sm text-ink selection:bg-brand/10 selection:text-brand focus:border-brand"
+                              spellCheck={false}
+                            />
+                            {selectedExcerptStats?.tooLarge && (
+                              <p className="soft-appear mb-3 rounded-lg border border-danger/25 bg-danger-soft p-3 text-xs text-danger">
+                                {selectedExcerptTooLargeMessage}
+                              </p>
+                            )}
+                          </div>
+                        )}
+
+                        {previewError ? (
+                          <p className="text-danger text-sm">{previewError}</p>
+                        ) : displayPreviewText !== undefined ? (
+                          <>
+                            <div className="soft-appear peek-card mt-0!">
+                              <div className="peek-card-head text-success">
+                                <ShieldCheck className="h-4 w-4" />
+                                {previewCardTitle}
+                              </div>
+                              {previewCardHint && (
+                                <p className="px-[18px] pt-3 text-xs text-muted">
+                                  {previewCardHint}
+                                </p>
+                              )}
+                              <pre
+                                tabIndex={0}
+                                className="mx-[18px] my-3 max-h-48 overflow-auto whitespace-pre-wrap break-words text-sm leading-relaxed text-ink"
+                              >
+                                {displayPreviewText || 'Empty sample'}
+                              </pre>
+                            </div>
+                            <div className="pt-3">
+                              {displayPreviewStats ? (
+                                <p className="flex flex-wrap gap-x-5 gap-y-2 text-xs text-muted">
+                                  <span className="tabular-nums">
+                                    {displayPreviewStats.lines} line
+                                    {displayPreviewStats.lines === 1 ? '' : 's'}
+                                  </span>
+                                  <span className="tabular-nums">
+                                    {compactCount(displayPreviewStats.chars)} chars
+                                  </span>
+                                  <span className="tabular-nums">
+                                    {formatPercent(displayPreviewStats.percent)} of the file
+                                  </span>
+                                </p>
+                              ) : null}
+                              {largeReveal && (
+                                <p className="soft-appear mt-3 rounded-lg border border-warning/25 bg-warning-soft p-3 text-xs text-warning">
+                                  That’s a big sample. Anyone with the link can read it for free.
+                                </p>
+                              )}
+                            </div>
+                          </>
+                        ) : peekMode === 'auto' && fileSummaryText ? (
+                          <div className="soft-appear flex items-start gap-3 rounded-xl bg-paper p-4">
+                            <FileText className="mt-0.5 w-5 h-5 shrink-0 text-muted" />
+                            <div>
+                              <p className="text-ink text-sm">{fileSummaryText.title}</p>
+                              <p className="text-muted text-xs mt-1">{fileSummaryText.body}</p>
+                            </div>
+                          </div>
+                        ) : peekMode === 'auto' ? null : peekMode === 'excerpt' ? (
+                          <div className="soft-appear flex items-start gap-3 rounded-xl bg-paper p-4">
+                            <FileText className="mt-0.5 w-5 h-5 shrink-0 text-muted" />
+                            <div>
+                              <p className="text-ink text-sm">No text picked yet.</p>
+                            </div>
+                          </div>
+                        ) : null}
                       </div>
                     </>
-                  ) : peekMode === 'auto' && fileSummaryText ? (
-                    <div className="soft-appear flex items-start gap-3 rounded-xl bg-slate-950/50 p-4">
-                      <FileText className="mt-0.5 w-5 h-5 shrink-0 text-slate-400" />
-                      <div>
-                        <p className="text-slate-300 text-sm">{fileSummaryText.title}</p>
-                        <p className="text-slate-500 text-xs mt-1">{fileSummaryText.body}</p>
-                      </div>
-                    </div>
-                  ) : peekMode === 'auto' ? null : peekMode === 'excerpt' ? (
-                    <div className="soft-appear flex items-start gap-3 rounded-xl bg-slate-950/50 p-4">
-                      <FileText className="mt-0.5 w-5 h-5 shrink-0 text-slate-400" />
-                      <div>
-                        <p className="text-slate-300 text-sm">Pick text to show buyers.</p>
-                        <p className="text-slate-500 text-xs mt-1">
-                          Use Start, Middle, End, or select text yourself.
-                        </p>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="soft-appear flex items-start gap-3 rounded-xl bg-slate-950/50 p-4">
-                      <FileText className="mt-0.5 w-5 h-5 shrink-0 text-slate-400" />
-                      <div>
-                        <p className="text-slate-300 text-sm">No public preview will be shown.</p>
-                        <p className="text-slate-500 text-xs mt-1">
-                          The file will still get a commitment check after unlock.
-                        </p>
-                      </div>
-                    </div>
                   )}
                 </div>
-              </>
-            )}
-          </div>
-        )}
+              )}
 
-        {/* Form Fields */}
-        <div className="space-y-6 mb-8">
-          <div>
-            <label className="block text-slate-300 mb-2">Title *</label>
-            <input
-              type="text"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="My awesome file"
-              className="w-full px-4 py-3 bg-slate-800 border border-slate-600 
-                       rounded-xl text-white placeholder-slate-500
-                       focus:outline-none focus:border-orange-500"
-            />
-          </div>
+              {/* Form Fields */}
+              <div className="studio-section-label">
+                <span aria-hidden="true">2</span>
+                <h2>Name and price</h2>
+              </div>
+              <div className="space-y-6 mb-8">
+                <div>
+                  <label htmlFor="stash-title" className="block text-ink mb-2">
+                    Title <span className="text-brand">*</span>
+                  </label>
+                  <input
+                    id="stash-title"
+                    type="text"
+                    maxLength={200}
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    placeholder="e.g. Field notes, volume 1"
+                    className="input-field"
+                  />
+                </div>
 
-          <div>
-            <label className="block text-slate-300 mb-2">Description</label>
-            <textarea
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="What's in this file?"
-              rows={3}
-              className="w-full px-4 py-3 bg-slate-800 border border-slate-600 
-                       rounded-xl text-white placeholder-slate-500
-                       focus:outline-none focus:border-orange-500 resize-none"
-            />
-          </div>
+                <div>
+                  <label htmlFor="stash-description" className="block text-ink mb-2">
+                    Description <span className="studio-optional">optional</span>
+                  </label>
+                  <textarea
+                    id="stash-description"
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    maxLength={2000}
+                    placeholder="What’s inside, in a line or two"
+                    rows={3}
+                    className="input-field resize-none"
+                  />
+                </div>
 
-          <div>
-            <label className="block text-slate-300 mb-2">Price (sats) *</label>
-            <input
-              type="number"
-              value={price}
-              onChange={(e) => setPrice(e.target.value)}
-              placeholder="100"
-              min="1"
-              className="w-full px-4 py-3 bg-slate-800 border border-slate-600 
-                       rounded-xl text-white placeholder-slate-500
-                       focus:outline-none focus:border-orange-500"
-            />
-            {priceError && <p className="mt-2 text-red-400 text-sm">{priceError}</p>}
-          </div>
+                <div>
+                  <label htmlFor="stash-price" className="block text-ink mb-2">
+                    Price <span className="text-brand">*</span>
+                  </label>
+                  <div className="price-field">
+                    <input
+                      id="stash-price"
+                      type="number"
+                      inputMode="numeric"
+                      value={price}
+                      onChange={(e) => {
+                        setPrice(e.target.value);
+                        if (isValidPrice(e.target.value)) setPriceError(null);
+                      }}
+                      placeholder="0"
+                      min="1"
+                      style={{ width: `${Math.max(7, price.length + 1)}ch` }}
+                    />
+                    <span aria-hidden="true">sats</span>
+                  </div>
+                  <div className="price-chips" role="group" aria-label="Price shortcuts">
+                    {[210, 1000, 2100, 5000, 21000].map((amount) => (
+                      <button
+                        key={amount}
+                        type="button"
+                        aria-pressed={price === String(amount)}
+                        onClick={() => {
+                          setPrice(String(amount));
+                          setPriceError(null);
+                        }}
+                      >
+                        {amount.toLocaleString()}
+                      </button>
+                    ))}
+                  </div>
+                  {priceError && <p className="mt-2 text-danger text-sm">{priceError}</p>}
+                </div>
 
-          <div>
-            <label className="block text-slate-300 mb-2">Re-download window</label>
-            <div className="grid gap-2 sm:grid-cols-3">
-              {DOWNLOAD_WINDOW_OPTIONS.map((option) => (
-                <button
-                  key={option.value}
-                  type="button"
-                  onClick={() => setDownloadWindowSeconds(option.value)}
-                  className={`rounded-xl border px-3 py-3 text-center text-sm font-semibold transition-colors ${
-                    downloadWindowSeconds === option.value
-                      ? 'border-orange-500 bg-orange-500/10 text-white'
-                      : 'border-slate-700 bg-slate-900/40 text-slate-400 hover:border-slate-500 hover:text-white'
-                  }`}
+                <fieldset>
+                  <legend className="block text-ink mb-2 text-sm font-medium">
+                    Download again for
+                  </legend>
+                  <div className="grid gap-2 sm:grid-cols-3">
+                    {DOWNLOAD_WINDOW_OPTIONS.map((option) => (
+                      <button
+                        key={option.value}
+                        type="button"
+                        aria-pressed={downloadWindowSeconds === option.value}
+                        onClick={() => setDownloadWindowSeconds(option.value)}
+                        className={`rounded-full border-2 px-4 py-3 text-center text-sm font-semibold transition-colors ${
+                          downloadWindowSeconds === option.value
+                            ? 'border-ink bg-ink text-paper'
+                            : 'border-line bg-paper text-muted hover:border-ink hover:text-ink'
+                        }`}
+                      >
+                        {option.label}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="mt-2 text-xs text-muted">
+                    How long buyers can download it again in the same browser. After that, they pay
+                    again.
+                  </p>
+                </fieldset>
+              </div>
+
+              {sealing && (
+                <div className="sealing" ref={sealingRef}>
+                  <div className="sealing-art" aria-hidden="true">
+                    <img className="sealing-sheet" src="/art/sheet-lilac.webp" alt="" />
+                    <img className="sealing-envelope" src="/art/envelope.webp" alt="" />
+                  </div>
+                  <div>
+                    <p className="sealing-title">Creating your stash</p>
+                    <StageList
+                      stages={[
+                        'Encrypting in your browser',
+                        'Uploading the sealed file',
+                        'Creating your link',
+                      ]}
+                      current={['encrypting', 'uploading', 'creating'].indexOf(stash.status)}
+                    />
+                    <p className="mt-2 text-xs text-muted">Keep this tab open.</p>
+                  </div>
+                </div>
+              )}
+
+              {/* Error Display */}
+              {stash.error && (
+                <div
+                  role="alert"
+                  className="mb-6 bg-danger-soft border border-danger/25 rounded-xl p-4"
                 >
-                  {option.label}
-                </button>
-              ))}
-            </div>
-            <p className="mt-2 text-xs text-slate-500">
-              Sets how long buyers can re-download on their device after paying. After it ends,
-              they'd pay again to get the file.
-            </p>
+                  <p className="text-danger">{stash.error}</p>
+                  <button
+                    type="button"
+                    onClick={() => stash.reset()}
+                    className="mt-2 text-sm font-medium text-danger underline underline-offset-4"
+                  >
+                    Try again
+                  </button>
+                </div>
+              )}
+
+              {/* Submit Button */}
+              {!sealing && (
+                <>
+                  <button
+                    onClick={handleSubmit}
+                    disabled={!selectedFile || !title.trim() || !price || stash.status !== 'idle'}
+                    className="btn-primary w-full"
+                  >
+                    Create stash <ArrowUpRight className="w-5 h-5" />
+                  </button>
+                  <p className="studio-submit-note">
+                    <LockKeyhole size={13} /> The file is encrypted in your browser before upload.
+                  </p>
+                </>
+              )}
+            </fieldset>
           </div>
+          <aside className="studio-sidebar" aria-label="What buyers see">
+            <div className="studio-receipt">
+              <div className="receipt-topline">
+                <Acorn size={20} />
+                <span>WHAT BUYERS SEE</span>
+              </div>
+              <img className="receipt-envelope" src="/art/envelope.webp" alt="" />
+              <h2>{title || 'Untitled stash'}</h2>
+              <div className="receipt-price">
+                <span>PRICE</span>
+                <strong className={isValidPrice(price) && price.length > 9 ? 'is-long' : undefined}>
+                  {isValidPrice(price) ? Number(price).toLocaleString() : '—'} <small>sats</small>
+                </strong>
+              </div>
+              <div className="receipt-peek">
+                <span>{receiptPeek ? 'FREE SAMPLE' : 'NO SAMPLE'}</span>
+                {receiptPeek && <p>{receiptPeek}</p>}
+              </div>
+            </div>
+            <div className="studio-payment-note">
+              <Zap size={15} /> Buyers pay in sats, with Lightning or Cashu.
+            </div>
+          </aside>
         </div>
-
-        {/* Progress Bar */}
-        {stash.status !== 'idle' && stash.status !== 'error' && (
-          <div className="mb-6">
-            <div className="flex justify-between text-sm text-slate-400 mb-2">
-              <span>{stash.status}</span>
-              <span>{stash.progress}%</span>
-            </div>
-            <div className="h-2 bg-slate-700 rounded-full overflow-hidden">
-              <div
-                className="h-full bg-orange-500 transition-all duration-300"
-                style={{ width: `${stash.progress}%` }}
-              />
-            </div>
-          </div>
-        )}
-
-        {/* Error Display */}
-        {stash.error && (
-          <div className="mb-6 bg-red-500/10 border border-red-500/30 rounded-xl p-4">
-            <p className="text-red-400">{stash.error}</p>
-          </div>
-        )}
-
-        {/* Submit Button */}
-        <button
-          onClick={handleSubmit}
-          disabled={!selectedFile || !title || !price || stash.status !== 'idle'}
-          className="btn-primary w-full px-6 py-4 text-lg"
-        >
-          {stash.status === 'idle' ? (
-            <>
-              <Squirrel className="w-5 h-5 inline-block mr-1" />
-              Create Stash
-            </>
-          ) : (
-            'Processing...'
-          )}
-        </button>
-      </div>
+      </main>
     </div>
   );
 }

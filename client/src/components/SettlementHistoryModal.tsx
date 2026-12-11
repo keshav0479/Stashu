@@ -1,6 +1,7 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { X, History, ArrowRight } from 'lucide-react';
 import type { SettlementLogEntry } from '../../../shared/types';
+import { keepTabInside } from '../lib/focusTrap';
 
 function formatDate(timestamp: number): string {
   return new Date(timestamp * 1000).toLocaleDateString(undefined, {
@@ -17,28 +18,55 @@ interface SettlementHistoryModalProps {
 }
 
 export function SettlementHistoryModal({ settlements, onClose }: SettlementHistoryModalProps) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+
   useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+      keepTabInside(event, dialogRef.current);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  // Focus moves into the dialog and goes back to the opener on close.
+  useEffect(() => {
+    const opener = document.activeElement as HTMLElement | null;
     document.body.classList.add('modal-open');
-    return () => document.body.classList.remove('modal-open');
+    dialogRef.current?.focus();
+    return () => {
+      document.body.classList.remove('modal-open');
+      opener?.focus();
+    };
   }, []);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
-      <div className="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-lg max-h-[80vh] flex flex-col shadow-2xl">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-ink/35 backdrop-blur-sm"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Withdrawals"
+        className="bg-surface border-[2.5px] border-ink rounded-[22px] w-full max-w-lg max-h-[80vh] flex flex-col shadow-[0_6px_0_#252b22]"
+      >
         {/* Header */}
-        <div className="p-6 border-b border-slate-700/50 flex items-center justify-between shrink-0">
+        <div className="p-6 pb-2 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2">
-            <div className="w-10 h-10 rounded-xl bg-slate-800 flex items-center justify-center">
-              <History className="w-5 h-5 text-slate-400" />
+            <div className="w-10 h-10 rounded-xl bg-surface flex items-center justify-center">
+              <History className="w-5 h-5 text-muted" />
             </div>
-            <div>
-              <h2 className="text-xl font-bold text-white">Settlement History</h2>
-              <p className="text-slate-400 text-xs">Recent withdrawals & auto-settlements</p>
-            </div>
+            <h2 className="modal-title">Withdrawals</h2>
           </div>
           <button
             onClick={onClose}
-            className="p-2 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors"
+            aria-label="Close"
+            className="grid h-11 w-11 place-items-center text-muted hover:text-ink hover:bg-sunken rounded-lg transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
@@ -48,12 +76,12 @@ export function SettlementHistoryModal({ settlements, onClose }: SettlementHisto
         <div className="p-6 overflow-y-auto overscroll-contain">
           {settlements.length === 0 ? (
             <div className="text-center py-12">
-              <div className="w-16 h-16 bg-slate-800/50 rounded-full flex items-center justify-center mx-auto mb-4">
-                <History className="w-8 h-8 text-slate-600" />
+              <div className="w-16 h-16 bg-surface rounded-full flex items-center justify-center mx-auto mb-4">
+                <History className="w-8 h-8 text-muted" />
               </div>
-              <h3 className="text-slate-300 font-medium mb-1">No settlements yet</h3>
-              <p className="text-slate-500 text-sm max-w-xs mx-auto">
-                Withdrawals and auto-settlements will appear here once you start earning.
+              <h3 className="text-ink font-medium mb-1">No withdrawals yet</h3>
+              <p className="text-muted text-sm max-w-xs mx-auto">
+                They show up here after your first one.
               </p>
             </div>
           ) : (
@@ -61,12 +89,12 @@ export function SettlementHistoryModal({ settlements, onClose }: SettlementHisto
               {settlements.map((s) => (
                 <div
                   key={s.id}
-                  className={`bg-slate-800/30 border rounded-xl p-4 transition-colors ${
+                  className={`bg-surface border rounded-xl p-4 transition-colors ${
                     s.status === 'success'
-                      ? 'border-emerald-500/20 hover:border-emerald-500/30'
+                      ? 'border-success/25 hover:border-success/25'
                       : s.status === 'failed'
-                        ? 'border-rose-500/20 hover:border-rose-500/30'
-                        : 'border-slate-700/50 hover:border-slate-600'
+                        ? 'border-danger/25 hover:border-danger/25'
+                        : 'border-line hover:border-line'
                   }`}
                 >
                   <div className="flex items-start justify-between">
@@ -75,10 +103,10 @@ export function SettlementHistoryModal({ settlements, onClose }: SettlementHisto
                         <span
                           className={`text-[10px] uppercase tracking-wider font-bold px-2 py-0.5 rounded-full ${
                             s.status === 'success'
-                              ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
+                              ? 'bg-success-soft text-success border border-success/25'
                               : s.status === 'failed'
-                                ? 'bg-rose-500/10 text-rose-400 border border-rose-500/20'
-                                : 'bg-slate-700/50 text-slate-400 border border-slate-600/50'
+                                ? 'bg-danger-soft text-danger border border-danger/25'
+                                : 'bg-sunken text-muted border border-line'
                           }`}
                         >
                           {s.status === 'success'
@@ -87,21 +115,21 @@ export function SettlementHistoryModal({ settlements, onClose }: SettlementHisto
                               ? 'Failed'
                               : 'Skipped'}
                         </span>
-                        <span className="text-xs text-slate-500 font-mono">
+                        <span className="text-xs text-muted font-mono">
                           {formatDate(s.createdAt)}
                         </span>
                       </div>
 
                       {s.lnAddress && s.status === 'success' && (
                         <div className="flex items-center gap-1.5" title={s.lnAddress}>
-                          <ArrowRight className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                          <span className="text-xs font-mono text-slate-400 truncate">
+                          <ArrowRight className="w-3.5 h-3.5 text-muted shrink-0" />
+                          <span className="text-xs font-mono text-muted truncate">
                             {s.lnAddress}
                           </span>
                         </div>
                       )}
                       {s.error && (
-                        <p className="text-rose-400/80 text-xs mt-1 bg-rose-500/5 p-1.5 rounded border border-rose-500/10 wrap-break-words">
+                        <p className="text-danger text-xs mt-1 bg-danger-soft p-1.5 rounded border border-danger/25 wrap-anywhere">
                           Error: {s.error}
                         </p>
                       )}
@@ -110,15 +138,19 @@ export function SettlementHistoryModal({ settlements, onClose }: SettlementHisto
                     <div className="text-right min-w-[35%] pl-2">
                       {s.netSats && s.status === 'success' ? (
                         <>
-                          <div className="text-sm font-bold text-emerald-400 whitespace-nowrap">
-                            +{s.netSats.toLocaleString()} sats
+                          <div className="text-sm font-bold text-success whitespace-nowrap">
+                            {s.netSats.toLocaleString()} sats
                           </div>
-                          <div className="text-xs text-slate-500 mt-0.5 whitespace-nowrap">
-                            Mint Fee: {s.feeSats} sats
+                          <div className="text-xs text-muted mt-0.5 whitespace-nowrap">
+                            Fee: {s.feeSats} sats
                           </div>
                         </>
+                      ) : s.amountSats ? (
+                        <div className="text-sm text-muted whitespace-nowrap">
+                          {s.amountSats.toLocaleString()} sats
+                        </div>
                       ) : (
-                        <div className="text-sm text-slate-500">-</div>
+                        <div className="text-sm text-muted">-</div>
                       )}
                     </div>
                   </div>

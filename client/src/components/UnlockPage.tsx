@@ -4,21 +4,21 @@ import { QRCodeSVG } from 'qrcode.react';
 import {
   Zap,
   Key,
-  Loader2,
   Copy,
   Check,
   RefreshCw,
   ExternalLink,
-  Squirrel,
-  XCircle,
   LockOpen,
-  Package,
   Download,
-  FileText,
   ShieldAlert,
   ShieldCheck,
   Clock,
 } from 'lucide-react';
+import { SiteHeader } from './SiteHeader';
+import { LoadingPage, StatePage } from './StatePage';
+import { OpenedArt, StateArt } from './art';
+import { StageList } from './StageList';
+import './pages.css';
 import { useUnlock } from '../lib/useUnlock';
 import { createPayInvoice, checkPayStatus } from '../lib/api';
 import { verifyGeneratedPreviewBundle } from '../lib/verifiedPreview';
@@ -55,6 +55,7 @@ export function UnlockPage() {
   const [timeLeft, setTimeLeft] = useState<number | null>(null);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const progressRef = useRef<HTMLDivElement>(null);
   const previewVerification = useMemo(
     () => verifyGeneratedPreviewBundle(unlock.stash?.generatedPreview, unlock.stash?.previewProof),
     [unlock.stash?.generatedPreview, unlock.stash?.previewProof]
@@ -100,7 +101,7 @@ export function UnlockPage() {
     if (stashTitle === undefined) return;
     document.title = `${stashTitle.trim() || 'Untitled stash'} · Stashu`;
     return () => {
-      document.title = 'Stashu';
+      document.title = 'Stashu: sell a file for sats';
     };
   }, [stashTitle]);
 
@@ -210,7 +211,7 @@ export function UnlockPage() {
   const createInvoice = useCallback(async () => {
     if (!id) return;
     if (previewProofInvalid) {
-      setLnError('Preview verification failed. Payment is disabled for this stash.');
+      setLnError('We couldn’t check this file, so paying is off.');
       return;
     }
     setLnLoading(true);
@@ -220,7 +221,7 @@ export function UnlockPage() {
       const result = await createPayInvoice(id);
       startTimerAndPolling(result.invoice, result.quoteId, result.expiresAt);
     } catch (err) {
-      setLnError(err instanceof Error ? err.message : 'Failed to create invoice');
+      setLnError(err instanceof Error ? err.message : 'Couldn’t make an invoice. Try again.');
     } finally {
       setLnLoading(false);
     }
@@ -256,6 +257,7 @@ export function UnlockPage() {
       !unlock.stash ||
       invoice ||
       lnLoading ||
+      lnError ||
       unlock.status !== 'ready' ||
       !claimAttempted.current ||
       previewProofInvalid
@@ -270,6 +272,7 @@ export function UnlockPage() {
     unlock.stash,
     invoice,
     lnLoading,
+    lnError,
     unlock.status,
     startOrResumeInvoice,
     previewProofInvalid,
@@ -321,7 +324,7 @@ export function UnlockPage() {
     }
   };
 
-  const shortHash = (hash: string): string => `${hash.slice(0, 12)}...${hash.slice(-12)}`;
+  const shortHash = (hash: string): string => `${hash.slice(0, 12)}…${hash.slice(-12)}`;
 
   const formatFileSize = (bytes: number): string => {
     if (bytes < 1024) return `${bytes} B`;
@@ -329,474 +332,418 @@ export function UnlockPage() {
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   };
 
-  // Loading state
+  const busy = unlock.status === 'unlocking' || unlock.status === 'decrypting';
+  const unit = unlock.stash?.priceSats === 1 ? 'sat' : 'sats';
+  const fileExt = unlock.stash?.fileName.match(/\.([a-z0-9]{1,8})$/i)?.[1];
+  const fileType = fileExt ? fileExt.toUpperCase() : '';
+
+  useEffect(() => {
+    if (busy) progressRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [busy]);
+
   if (unlock.status === 'loading') {
-    return (
-      <div className="min-h-screen bg-slate-900 flex items-center justify-center">
-        <div className="text-center">
-          <div className="w-16 h-16 mx-auto mb-4 bg-amber-500/20 rounded-2xl flex items-center justify-center animate-pulse">
-            <Squirrel className="w-8 h-8 text-amber-400" />
-          </div>
-          <p className="text-slate-400">Loading stash...</p>
-        </div>
-      </div>
-    );
+    return <LoadingPage label="Loading stash…" />;
   }
 
   // Checking previous payment via claim token (covers both the API call and file decryption)
   if (unlock.status === 'claiming' || (unlock.status === 'decrypting' && !invoice && !token)) {
     return (
-      <div className="min-h-screen bg-slate-900 flex items-center justify-center">
-        <div className="text-center">
-          <div className="w-16 h-16 mx-auto mb-4 bg-amber-500/20 rounded-2xl flex items-center justify-center animate-pulse">
-            <Loader2 className="w-8 h-8 text-amber-400 animate-spin" />
-          </div>
-          <p className="text-slate-400">
-            {unlock.status === 'claiming' ? 'Checking previous payment...' : 'Decrypting file...'}
-          </p>
-        </div>
-      </div>
+      <LoadingPage
+        label={unlock.status === 'claiming' ? 'Checking previous payment…' : 'Unlocking your file…'}
+      />
     );
   }
 
   // Error loading stash
   if (unlock.status === 'error' && !unlock.stash) {
     return (
-      <div className="min-h-screen bg-slate-900 flex items-center justify-center p-6">
-        <div className="max-w-md w-full text-center">
-          <div className="w-20 h-20 mx-auto mb-6 bg-rose-500/20 rounded-2xl flex items-center justify-center">
-            <XCircle className="w-10 h-10 text-rose-400" />
-          </div>
-          <h1 className="text-2xl font-bold text-white mb-4">Stash Not Found</h1>
-          <p className="text-slate-400 mb-8">
-            {unlock.error || 'This stash may have been removed or the link is invalid.'}
-          </p>
-          <Link to="/" className="btn-primary px-6 py-3">
-            Go Home
-          </Link>
-        </div>
-      </div>
+      <StatePage
+        art={<StateArt kind="lost" />}
+        title="We can’t open this stash."
+        actions={
+          <>
+            {unlock.error !== 'Stash not found' && (
+              <button onClick={() => window.location.reload()} className="btn-primary">
+                Try again
+              </button>
+            )}
+            <Link to="/" className="text-link max-[480px]:min-h-11">
+              Go home
+            </Link>
+          </>
+        }
+      >
+        <p>{unlock.error || 'It may have been removed, or the link is wrong.'}</p>
+      </StatePage>
     );
   }
 
   // Success state - file ready to download
   if (unlock.status === 'done') {
     return (
-      <div className="min-h-screen bg-slate-900 flex items-center justify-center p-6">
-        <div className="max-w-lg w-full text-center">
-          <div className="w-20 h-20 mx-auto mb-6 bg-emerald-500/20 rounded-2xl flex items-center justify-center">
-            <LockOpen className="w-10 h-10 text-emerald-400" />
-          </div>
-          <h1 className="text-3xl font-bold text-white mb-4">Unlocked!</h1>
-          <p className="text-slate-400 mb-8">Your file is ready to download.</p>
+      <StatePage
+        art={<OpenedArt />}
+        title={
+          <>
+            Unlocked. <em>It’s yours.</em>
+          </>
+        }
+      >
+        <p>{unlock.stash?.title}</p>
 
-          {unlock.stash?.previewProof && (
-            <div className="mb-6 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-left">
-              <div className="mb-2 flex items-center gap-2">
-                <ShieldCheck className="h-5 w-5 text-emerald-400" />
-                <p className="font-semibold text-emerald-300">Download verified</p>
-              </div>
-              <p className="text-sm text-emerald-50/70">
-                The decrypted file matched the same commitment checked before payment.
-              </p>
-              <button
-                type="button"
-                onClick={() => setShowVerificationDetails((value) => !value)}
-                className="mt-3 text-sm font-medium text-emerald-300 transition-colors hover:text-emerald-100"
-              >
-                {showVerificationDetails ? 'Hide verification details' : 'Verification details'}
-              </button>
+        <button onClick={() => unlock.download()} className="btn-primary w-full">
+          <Download className="w-5 h-5" />
+          Download file
+        </button>
 
-              {showVerificationDetails && (
-                <div className="soft-appear mt-4 space-y-3 rounded-lg border border-emerald-500/20 bg-slate-950/40 p-3">
-                  <div className="grid gap-3 text-sm sm:grid-cols-2">
-                    <div>
-                      <p className="text-xs text-slate-500">Preview proof</p>
-                      <p className="font-medium text-emerald-200">Verified</p>
-                    </div>
-                    <div>
-                      <p className="text-xs text-slate-500">Unlocked file</p>
-                      <p className="font-medium text-emerald-200">Matched</p>
-                    </div>
-                    <div>
-                      <p className="text-xs text-slate-500">File size</p>
-                      <p className="font-medium text-slate-200">
-                        {formatFileSize(unlock.stash.fileSize)}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-xs text-slate-500">Public peek</p>
-                      <p className="font-medium text-slate-200">
-                        {previewStats
-                          ? `${previewStats.lines} line${previewStats.lines === 1 ? '' : 's'} / ${previewStats.percent}%`
-                          : 'None'}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="rounded-lg bg-slate-950/60 p-3">
-                    <p className="mb-1 text-xs text-slate-500">Proof root</p>
-                    <div className="flex items-center justify-between gap-3">
-                      <code className="truncate font-mono text-xs text-slate-300">
-                        {shortHash(unlock.stash.previewProof.root)}
-                      </code>
-                      <button
-                        type="button"
-                        onClick={copyProofRoot}
-                        className="shrink-0 rounded-md border border-slate-700 px-2 py-1 text-xs text-slate-300 transition-colors hover:border-emerald-500/50 hover:text-emerald-200"
-                      >
-                        {proofRootCopied ? 'Copied' : 'Copy'}
-                      </button>
-                    </div>
-                  </div>
-
-                  {unlock.blobSha256 && (
-                    <div className="rounded-lg bg-slate-950/60 p-3">
-                      <p className="mb-1 text-xs text-slate-500">Blob SHA-256</p>
-                      <code className="block truncate font-mono text-xs text-slate-300">
-                        {shortHash(unlock.blobSha256)}
-                      </code>
-                    </div>
-                  )}
-                </div>
-              )}
+        {unlock.claimExpiresAt && (
+          <p className="buy-note justify-center">
+            <Clock className="h-3.5 w-3.5 shrink-0" />
+            You can download it again in this browser until {formatDeadline(unlock.claimExpiresAt)}.
+          </p>
+        )}
+        {unlock.stash?.previewProof && (
+          <div className="panel mt-8 p-4 text-left">
+            <div className="mb-2 flex items-center gap-2">
+              <ShieldCheck className="h-5 w-5 text-success" />
+              <p className="font-semibold text-success">File checked</p>
             </div>
-          )}
-
-          <button
-            onClick={() => unlock.download()}
-            className="btn-success mb-4 w-full px-6 py-4 text-lg"
-          >
-            <Download className="w-5 h-5" />
-            Download File
-          </button>
-
-          {unlock.claimExpiresAt && (
-            <p className="mb-4 flex items-center justify-center gap-1.5 text-center text-xs text-slate-500">
-              <Clock className="h-3.5 w-3.5 shrink-0" />
-              You can re-download on this device until {formatDeadline(unlock.claimExpiresAt)}.
+            <p className="text-sm text-muted">
+              Your browser checked this is the file the seller sealed.
             </p>
-          )}
+            <button
+              type="button"
+              onClick={() => setShowVerificationDetails((value) => !value)}
+              aria-expanded={showVerificationDetails}
+              className="mt-3 text-sm font-medium text-success underline underline-offset-4 max-[480px]:min-h-11"
+            >
+              {showVerificationDetails ? 'Hide details' : 'Details'}
+            </button>
 
-          <Link to="/" className="block text-slate-400 hover:text-white transition-colors">
-            ← Back to Home
-          </Link>
-        </div>
-      </div>
+            {showVerificationDetails && (
+              <div className="soft-appear mt-4 space-y-3 rounded-lg border border-success/25 bg-paper p-3">
+                <div className="grid gap-3 text-sm sm:grid-cols-2">
+                  <div>
+                    <p className="text-xs text-muted">Preview proof</p>
+                    <p className="font-medium text-success">Verified</p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-muted">Unlocked file</p>
+                    <p className="font-medium text-success">Matched</p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-muted">File size</p>
+                    <p className="font-medium text-ink">{formatFileSize(unlock.stash.fileSize)}</p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-muted">Sample</p>
+                    <p className="font-medium text-ink">
+                      {previewStats
+                        ? `${previewStats.lines} line${previewStats.lines === 1 ? '' : 's'} / ${previewStats.percent}%`
+                        : 'None'}
+                    </p>
+                  </div>
+                </div>
+
+                <div>
+                  <p className="mb-1 text-xs text-muted">Proof root</p>
+                  <div className="flex items-center justify-between gap-3">
+                    <code className="truncate font-mono text-xs text-ink">
+                      {shortHash(unlock.stash.previewProof.root)}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={copyProofRoot}
+                      className="shrink-0 rounded-md border border-line px-2 py-1 text-xs text-ink transition-colors hover:border-success hover:text-success max-[480px]:min-h-11 max-[480px]:min-w-11"
+                    >
+                      {proofRootCopied ? 'Copied' : 'Copy'}
+                    </button>
+                  </div>
+                </div>
+
+                {unlock.blobSha256 && (
+                  <div>
+                    <p className="mb-1 text-xs text-muted">File hash (SHA-256)</p>
+                    <code className="block truncate font-mono text-xs text-ink">
+                      {shortHash(unlock.blobSha256)}
+                    </code>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </StatePage>
     );
   }
 
   // Re-download window ended — buyer paid before, but the claim token has expired
   if (unlock.status === 'expired') {
     return (
-      <div className="min-h-screen bg-slate-900 flex items-center justify-center p-6">
-        <div className="max-w-lg w-full text-center">
-          <div className="w-20 h-20 mx-auto mb-6 bg-amber-500/20 rounded-2xl flex items-center justify-center">
-            <Clock className="w-10 h-10 text-amber-400" />
-          </div>
-          <h1 className="text-3xl font-bold text-white mb-4">Re-download window ended</h1>
-          <p className="text-slate-400 mb-8">
-            Your previous payment let you re-download this file for a limited time, and that window
-            has now closed. To get the file again, you'll need to unlock it with a new payment.
-          </p>
-
-          <button
-            onClick={() => unlock.payAgain()}
-            className="btn-primary mb-4 w-full px-6 py-4 text-lg"
-          >
+      <StatePage
+        art={<StateArt kind="expired" />}
+        title="Your download time is over."
+        actions={
+          <button onClick={() => unlock.payAgain()} className="btn-primary">
             <LockOpen className="w-5 h-5" />
-            Unlock again
+            Pay {unlock.stash?.priceSats.toLocaleString()} {unit} again
           </button>
-
-          <Link to="/" className="block text-slate-400 hover:text-white transition-colors">
-            ← Back to Home
-          </Link>
-        </div>
-      </div>
+        }
+      >
+        {unlock.stash?.title && <p className="mb-0!">{unlock.stash.title}</p>}
+        <p>To get the file again, pay once more.</p>
+      </StatePage>
     );
   }
 
+  const peekTone =
+    previewVerification.state === 'invalid' ? 'is-invalid' : legacyTextPeek ? 'is-warning' : '';
+
   // Main unlock form
   return (
-    <div className="min-h-screen bg-slate-900 py-12 px-6">
-      <div className="max-w-xl mx-auto">
-        {/* Header */}
-        <Link
-          to="/"
-          className="inline-flex items-center text-slate-400 hover:text-white mb-8 transition-colors"
-        >
-          ← Back
-        </Link>
-
-        {/* Stash Info Card */}
-        <div className="bg-slate-800/50 border border-slate-700 rounded-2xl p-8 mb-8">
-          <div className="w-16 h-16 mx-auto mb-4 bg-orange-500/20 rounded-2xl flex items-center justify-center">
-            <Package className="w-8 h-8 text-orange-400" />
-          </div>
-          <h1 className="text-2xl font-bold text-white text-center mb-2">{unlock.stash?.title}</h1>
-          {unlock.stash?.description && (
-            <p className="text-slate-400 text-center mb-6">{unlock.stash.description}</p>
-          )}
-
-          <div className="grid grid-cols-2 gap-4 text-center">
-            <div className="bg-slate-900/50 rounded-xl p-4">
-              <p className="text-slate-500 text-sm mb-1">Size</p>
-              <p className="text-white font-semibold">
-                {unlock.stash ? formatFileSize(unlock.stash.fileSize) : '—'}
-              </p>
-            </div>
-            <div className="bg-slate-900/50 rounded-xl p-4">
-              <p className="text-slate-500 text-sm mb-1">Price</p>
-              <p className="text-orange-400 font-bold text-xl">{unlock.stash?.priceSats} sats</p>
-            </div>
-          </div>
+    <div className="page">
+      <SiteHeader compact />
+      <main className="page-main buy-layout">
+        <div className="min-w-0">
+          <StateArt className="buy-art" kind={previewProofInvalid ? 'broken' : 'locked'} />
+          <h1 className="page-title">{unlock.stash?.title}</h1>
+          {unlock.stash?.description && <p className="page-lede">{unlock.stash.description}</p>}
 
           {unlock.stash && (
-            <p className="mt-4 flex items-center justify-center gap-1.5 text-center text-xs text-slate-500">
+            <p className="buy-line">
+              <strong>
+                {unlock.stash.priceSats.toLocaleString()}
+                <small>{unit}</small>
+              </strong>
+              <span>{formatFileSize(unlock.stash.fileSize)}</span>
+              {fileType && <span>{fileType} file</span>}
+            </p>
+          )}
+          {!previewProofInvalid && (
+            <a href="#pay" className="btn-primary pay-jump">
+              Pay {unlock.stash?.priceSats.toLocaleString()} {unit}
+            </a>
+          )}
+          {unlock.stash && (
+            <p className="buy-note">
               <Clock className="h-3.5 w-3.5 shrink-0" />
-              After paying, you can re-download on this device for{' '}
+              After paying, you can download it again in this browser for{' '}
               {formatWindow(unlock.stash.downloadWindowSeconds)}.
             </p>
           )}
 
-          {unlock.stash?.generatedPreview && (
-            <div
-              className={`mt-5 rounded-xl border p-4 ${
-                previewVerification.state === 'invalid'
-                  ? 'border-rose-500/40 bg-rose-500/10'
-                  : legacyTextPeek
-                    ? 'border-amber-500/40 bg-amber-500/10'
-                    : 'border-emerald-500/30 bg-emerald-500/10'
-              }`}
-            >
-              <div className="flex items-center gap-2 mb-3">
-                {previewVerification.state === 'invalid' || legacyTextPeek ? (
-                  <ShieldAlert
-                    className={`w-4 h-4 ${legacyTextPeek ? 'text-amber-400' : 'text-rose-400'}`}
-                  />
-                ) : (
-                  <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                )}
-                <p
-                  className={`text-sm font-semibold ${
+          {unlock.stash?.generatedPreview &&
+          previewVerification.state !== 'invalid' &&
+          !legacyTextPeek &&
+          previewVerification.text === undefined ? (
+            <p className="buy-note">No sample. Your browser checks the file after you pay.</p>
+          ) : (
+            unlock.stash?.generatedPreview && (
+              <div className={`peek-card ${peekTone}`}>
+                <div
+                  className={`peek-card-head ${
                     previewVerification.state === 'invalid'
-                      ? 'text-rose-300'
+                      ? 'text-danger'
                       : legacyTextPeek
-                        ? 'text-amber-300'
-                        : 'text-emerald-300'
+                        ? 'text-warning'
+                        : 'text-success'
                   }`}
                 >
+                  {previewVerification.state === 'invalid' || legacyTextPeek ? (
+                    <ShieldAlert className="w-4 h-4" />
+                  ) : (
+                    <ShieldCheck className="w-4 h-4" />
+                  )}
                   {previewVerification.state === 'invalid'
-                    ? 'Stash verification failed'
+                    ? 'Can’t check this file'
                     : legacyTextPeek
-                      ? 'Legacy Peek'
+                      ? 'Older stash'
                       : previewVerification.text !== undefined
-                        ? 'Verified Peek'
-                        : 'File verification ready'}
-                </p>
-              </div>
-
-              {previewVerification.state === 'invalid' ? (
-                <p className="rounded-lg bg-rose-950/40 p-3 text-left text-sm text-rose-100/80">
-                  Stashu could not verify the published proof for this stash, so payment is blocked.
-                  Ask the seller for a fresh stash link.
-                </p>
-              ) : previewVerification.text !== undefined ? (
-                <>
-                  <pre className="max-h-44 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-slate-950/70 p-3 text-left text-sm text-slate-200">
-                    {previewVerification.text || 'Empty preview'}
-                  </pre>
-                  {previewStats && (
-                    <p className="mt-3 text-left text-xs text-slate-500">
-                      {previewStats.bytes.toLocaleString()} bytes · {previewStats.percent}% ·{' '}
-                      {previewStats.lines} line{previewStats.lines === 1 ? '' : 's'}
-                    </p>
-                  )}
-                  {legacyTextPeek && (
-                    <p className="mt-3 rounded-lg bg-amber-950/40 p-3 text-left text-xs text-amber-100/80">
-                      This older stash checks the preview commitment now and the complete file after
-                      unlock. It does not bind the locked blob before payment.
-                    </p>
-                  )}
-                </>
-              ) : (
-                <div className="flex items-start gap-2 rounded-lg bg-slate-950/50 p-3 text-left">
-                  <FileText className="mt-0.5 w-4 h-4 shrink-0 text-slate-400" />
-                  <p className="text-sm text-slate-400">
-                    No public preview. Stashu will verify the unlocked file after payment.
-                  </p>
+                        ? 'Free sample'
+                        : 'No sample'}
                 </div>
-              )}
-            </div>
+
+                <div className="peek-card-body">
+                  {previewVerification.state === 'invalid' ? (
+                    <p className="text-sm text-danger">
+                      We couldn’t check this file, so paying is off to protect you. Ask the seller
+                      for a new link.
+                    </p>
+                  ) : previewVerification.text !== undefined ? (
+                    <>
+                      <pre tabIndex={0}>{previewVerification.text || 'Empty sample'}</pre>
+                      {previewStats && (
+                        <p className="mt-3 text-xs text-muted">
+                          {previewStats.lines} line{previewStats.lines === 1 ? '' : 's'}, about{' '}
+                          {previewStats.percent}% of the file. Your browser checked it comes from
+                          the locked file.
+                        </p>
+                      )}
+                      {legacyTextPeek && (
+                        <p className="mt-3 rounded-lg bg-warning-soft p-3 text-xs text-warning">
+                          Older stash: the full file is only checked after you pay.
+                        </p>
+                      )}
+                    </>
+                  ) : (
+                    <p className="text-sm text-muted">
+                      No sample. Your browser checks the file after you pay.
+                    </p>
+                  )}
+                </div>
+              </div>
+            )
           )}
         </div>
 
-        {!previewProofInvalid && (
-          <>
-            {/* Payment Tabs */}
-            <div className="flex mb-2 bg-slate-800/50 rounded-xl p-1">
-              <button
-                type="button"
-                onClick={() => setTab('lightning')}
-                className={`flex-1 flex items-center justify-center gap-2 py-3 rounded-lg font-semibold transition-all text-sm ${
-                  tab === 'lightning'
-                    ? 'bg-amber-500 text-white shadow-lg'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                <Zap className="w-4 h-4" />
-                Lightning invoice
-              </button>
-              <button
-                type="button"
-                onClick={() => setTab('cashu')}
-                className={`flex-1 flex items-center justify-center gap-2 py-3 rounded-lg font-semibold transition-all text-sm ${
-                  tab === 'cashu'
-                    ? 'bg-orange-500 text-white shadow-lg'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                <Key className="w-4 h-4" />
-                Cashu token
-              </button>
-            </div>
-            <p className="mb-6 text-center text-xs text-slate-500">
-              Pay an invoice, or paste a Cashu token directly.
-            </p>
+        <div className="min-w-0">
+          {!previewProofInvalid && (
+            <div className="panel is-hero buy-pay" id="pay">
+              <div className="pay-tabs" role="group" aria-label="Payment method">
+                <button
+                  type="button"
+                  aria-pressed={tab === 'lightning'}
+                  disabled={busy}
+                  onClick={() => setTab('lightning')}
+                >
+                  <Zap className="w-4 h-4" />
+                  Lightning
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={tab === 'cashu'}
+                  disabled={busy}
+                  onClick={() => setTab('cashu')}
+                >
+                  <Key className="w-4 h-4" />
+                  Cashu
+                </button>
+              </div>
 
-            {/* Lightning Tab */}
-            {tab === 'lightning' && (
-              <div className="bg-slate-800/50 border border-slate-700 rounded-2xl p-6">
-                {lnLoading && !invoice && (
-                  <div className="text-center py-8">
-                    <Loader2 className="w-8 h-8 text-amber-400 animate-spin mx-auto mb-3" />
-                    <p className="text-slate-400 text-sm">Creating Lightning invoice...</p>
-                  </div>
-                )}
-
-                {lnError && (
-                  <div className="bg-rose-500/10 border border-rose-500/30 rounded-xl p-4 mb-4">
-                    <p className="text-rose-400 text-sm">{lnError}</p>
-                    <button
-                      onClick={createInvoice}
-                      className="mt-2 text-sm text-amber-400 underline"
-                    >
-                      Try again
-                    </button>
-                  </div>
-                )}
-
-                {invoice && (
-                  <>
-                    {/* QR Code */}
-                    <div className="flex justify-center mb-4">
-                      <a
-                        href={`lightning:${invoice}`}
-                        className="bg-white p-4 rounded-2xl block hover:shadow-lg hover:shadow-amber-500/20 transition-shadow"
-                      >
-                        <QRCodeSVG
-                          value={invoice.toUpperCase()}
-                          size={240}
-                          level="M"
-                          includeMargin={false}
-                        />
-                      </a>
-                    </div>
-
-                    {/* Expiry countdown */}
-                    {timeLeft !== null && timeLeft > 0 && (
-                      <p className="text-center text-slate-500 text-xs mb-3">
-                        Expires in{' '}
-                        <span
-                          className={timeLeft < 60 ? 'text-rose-400 font-bold' : 'text-slate-400'}
-                        >
-                          {formatCountdown(timeLeft)}
-                        </span>
+              {/* Lightning Tab */}
+              {tab === 'lightning' && (
+                <div>
+                  {lnLoading && !invoice && (
+                    <div className="py-10">
+                      <div className="skeleton mx-auto h-60 w-60" />
+                      <p className="pay-waiting" role="status">
+                        Creating Lightning invoice…
                       </p>
-                    )}
+                    </div>
+                  )}
 
-                    {/* Expired state */}
-                    {timeLeft !== null && timeLeft <= 0 && (
-                      <div className="text-center mb-4">
-                        <p className="text-rose-400 text-sm mb-2">Invoice expired</p>
-                        <button onClick={refreshInvoice} className="btn-primary px-4 py-2 text-sm">
-                          <RefreshCw className="w-4 h-4" />
-                          New Invoice
-                        </button>
-                      </div>
-                    )}
+                  {lnError && (
+                    <div className="bg-danger-soft border border-danger/25 rounded-lg p-4 mb-4">
+                      <p className="text-danger text-sm">{lnError}</p>
+                      <button
+                        onClick={createInvoice}
+                        className="mt-2 text-sm font-medium text-danger underline underline-offset-4"
+                      >
+                        Try again
+                      </button>
+                    </div>
+                  )}
 
-                    {/* Not expired — show action buttons */}
-                    {(timeLeft === null || timeLeft > 0) && (
-                      <>
-                        <p className="text-center text-slate-400 text-sm mb-4">
-                          Scan with any Lightning wallet to pay
+                  {invoice && (
+                    <>
+                      {(timeLeft === null || timeLeft > 0) && (
+                        <a
+                          href={`lightning:${invoice}`}
+                          className="pay-qr"
+                          aria-label="Open invoice in your Lightning wallet"
+                        >
+                          <QRCodeSVG
+                            title="Lightning invoice QR code"
+                            value={invoice.toUpperCase()}
+                            size={232}
+                            level="M"
+                            includeMargin={false}
+                          />
+                        </a>
+                      )}
+
+                      {/* Expiry countdown */}
+                      {timeLeft !== null && timeLeft > 0 && (
+                        <p className="text-center text-muted text-xs mb-3">
+                          Scan with any Lightning wallet. Invoice expires in{' '}
+                          <span
+                            className={`tabular-nums ${timeLeft < 60 ? 'text-danger font-bold' : ''}`}
+                          >
+                            {formatCountdown(timeLeft)}
+                          </span>
                         </p>
+                      )}
 
-                        {/* Open in wallet + Copy buttons */}
-                        <div className="flex gap-2 mb-3">
-                          <a
-                            href={`lightning:${invoice}`}
-                            className="flex-1 flex items-center justify-center gap-2 py-3 bg-amber-500/10 border border-amber-500/30 hover:bg-amber-500/20 rounded-xl transition-colors text-sm text-amber-400 font-medium"
-                          >
-                            <ExternalLink className="w-4 h-4" />
-                            Open in Wallet
-                          </a>
-                          <button
-                            onClick={copyInvoice}
-                            className="flex-1 flex items-center justify-center gap-2 py-3 bg-slate-900 border border-slate-700 hover:border-amber-500/50 rounded-xl transition-colors text-sm"
-                          >
-                            {copied ? (
-                              <>
-                                <Check className="w-4 h-4 text-green-400" />
-                                <span className="text-green-400">Copied!</span>
-                              </>
-                            ) : (
-                              <>
-                                <Copy className="w-4 h-4 text-slate-400" />
-                                <span className="text-slate-400">Copy Invoice</span>
-                              </>
-                            )}
+                      {/* Expired state */}
+                      {timeLeft !== null && timeLeft <= 0 && (
+                        <div className="text-center">
+                          <p className="text-danger text-sm mb-3">Invoice expired</p>
+                          <button onClick={refreshInvoice} className="btn-primary">
+                            <RefreshCw className="w-4 h-4" />
+                            New invoice
                           </button>
                         </div>
+                      )}
 
-                        {/* Waiting indicator */}
-                        <div className="flex items-center justify-center gap-2 text-amber-400 text-sm">
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                          Waiting for payment...
-                        </div>
-                      </>
-                    )}
-                  </>
-                )}
-              </div>
-            )}
+                      {/* Not expired — show action buttons */}
+                      {(timeLeft === null || timeLeft > 0) && (
+                        <>
+                          <div className="grid grid-cols-2 gap-2">
+                            <a href={`lightning:${invoice}`} className="btn-quiet">
+                              <ExternalLink className="w-4 h-4" />
+                              Open wallet
+                            </a>
+                            <button onClick={copyInvoice} className="btn-quiet">
+                              {copied ? (
+                                <>
+                                  <Check className="w-4 h-4 text-success" />
+                                  <span className="text-success">Copied</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="w-4 h-4" />
+                                  Copy invoice
+                                </>
+                              )}
+                            </button>
+                          </div>
 
-            {/* Cashu Tab */}
-            {tab === 'cashu' && (
-              <>
-                <div className="mb-6">
-                  <label className="block text-slate-300 mb-2 font-medium">
+                          <p className="pay-waiting" role="status">
+                            <i aria-hidden="true" />
+                            Waiting for payment…
+                          </p>
+                          <p className="pay-help">Keep this page open. It unlocks by itself.</p>
+                        </>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
+
+              {/* Cashu Tab */}
+              {tab === 'cashu' && (
+                <div>
+                  <label htmlFor="cashu-token" className="block text-sm font-medium mb-2">
                     Paste your Cashu token
                   </label>
                   <textarea
+                    id="cashu-token"
                     value={token}
                     onChange={(e) => setToken(e.target.value)}
-                    placeholder="cashuA..."
-                    rows={4}
-                    disabled={unlock.status === 'unlocking' || unlock.status === 'decrypting'}
-                    className="w-full px-4 py-3 bg-slate-800 border border-slate-600
-                         rounded-xl text-white placeholder-slate-500 font-mono text-sm
-                         focus:outline-none focus:border-orange-500 resize-none
-                         disabled:opacity-50"
+                    placeholder="cashu…"
+                    rows={5}
+                    disabled={busy}
+                    spellCheck={false}
+                    className="input-field font-mono text-sm resize-none disabled:opacity-50"
                   />
-                  <p className="text-slate-500 text-sm mt-2">
-                    Get tokens from{' '}
+                  <p className="text-muted text-xs mt-2 mb-5">
+                    It must be worth exactly {unlock.stash?.priceSats.toLocaleString()} {unit}. Get
+                    tokens from{' '}
                     <a
                       href="https://nutstash.app"
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="text-orange-400 underline"
+                      className="text-brand underline"
                     >
                       Nutstash
                     </a>{' '}
@@ -805,66 +752,46 @@ export function UnlockPage() {
                       href="https://www.minibits.cash"
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="text-orange-400 underline"
+                      className="text-brand underline"
                     >
                       Minibits
                     </a>
+                    .
                   </p>
+
+                  <button
+                    onClick={() => unlock.submitToken(token)}
+                    disabled={!token.trim() || busy}
+                    className="btn-primary w-full"
+                  >
+                    {busy ? 'Paying…' : `Pay ${unlock.stash?.priceSats.toLocaleString()} ${unit}`}
+                  </button>
                 </div>
-
-                {/* Unlock Button */}
-                <button
-                  onClick={() => unlock.submitToken(token)}
-                  disabled={
-                    !token.trim() || unlock.status === 'unlocking' || unlock.status === 'decrypting'
-                  }
-                  className="btn-primary w-full px-6 py-4 text-lg"
-                >
-                  {unlock.status === 'unlocking' || unlock.status === 'decrypting'
-                    ? 'Processing...'
-                    : `Unlock for ${unlock.stash?.priceSats} sats`}
-                </button>
-              </>
-            )}
-          </>
-        )}
-
-        {/* Error Display (shared) */}
-        {unlock.error && !previewProofInvalid && (
-          <div className="mt-6 bg-red-500/10 border border-red-500/30 rounded-xl p-4">
-            <p className="text-red-400">{unlock.error}</p>
-          </div>
-        )}
-
-        {/* Progress Display (shared) */}
-        {(unlock.status === 'unlocking' || unlock.status === 'decrypting') && (
-          <div
-            ref={(el) => el?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
-            className="mt-6 bg-slate-800/50 border border-orange-500/30 rounded-xl p-5"
-          >
-            <div className="flex items-center gap-3 mb-3">
-              <div className="w-10 h-10 rounded-xl bg-orange-500/20 flex items-center justify-center">
-                <Key className="w-5 h-5 text-orange-400 animate-pulse" />
-              </div>
-              <div>
-                <p className="text-white font-medium text-sm">
-                  {unlock.status === 'unlocking' ? 'Verifying payment...' : 'Decrypting file...'}
-                </p>
-                <p className="text-slate-500 text-xs">This may take a moment</p>
-              </div>
+              )}
             </div>
-            <div className="h-1.5 bg-slate-700 rounded-full overflow-hidden">
-              <div
-                className="h-full bg-linear-to-r from-orange-500 via-amber-400 to-orange-500 rounded-full animate-pulse"
-                style={{
-                  width: unlock.status === 'decrypting' ? '80%' : '40%',
-                  transition: 'width 1s ease-in-out',
-                }}
+          )}
+
+          {/* Error Display (shared) */}
+          {unlock.error && !previewProofInvalid && (
+            <div
+              role="alert"
+              className="mt-6 bg-danger-soft border border-danger/25 rounded-lg p-4"
+            >
+              <p className="text-danger text-sm">{unlock.error}</p>
+            </div>
+          )}
+
+          {/* Progress Display (shared) */}
+          {busy && (
+            <div ref={progressRef} className="mt-6 bg-surface border border-line rounded-lg p-5">
+              <StageList
+                stages={['Checking your payment', 'Decrypting in your browser']}
+                current={unlock.status === 'unlocking' ? 0 : 1}
               />
             </div>
-          </div>
-        )}
-      </div>
+          )}
+        </div>
+      </main>
     </div>
   );
 }

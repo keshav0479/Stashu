@@ -1,23 +1,22 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Key, Info } from 'lucide-react';
-import { importFromRecoveryToken } from '../lib/identity';
+import { Info, ArrowUpRight } from 'lucide-react';
+import { hasIdentity, importFromRecoveryToken } from '../lib/identity';
 import { useToast } from './useToast';
+import { SiteHeader } from './SiteHeader';
+import { KeyArt } from './art';
+import './account.css';
 
 export function RestorePage() {
   const [nsec, setNsec] = useState('');
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const navigate = useNavigate();
   const toast = useToast();
 
   const handleRestore = () => {
-    if (!nsec.trim()) {
-      toast.showToast('Please enter your recovery token', 'error');
-      return;
-    }
-
-    if (!nsec.startsWith('nsec1')) {
-      toast.showToast('Invalid format. Token should start with nsec1', 'error');
+    if (!nsec.trim().startsWith('nsec1')) {
+      setError('That’s not a recovery key. It starts with nsec1.');
       return;
     }
 
@@ -25,61 +24,74 @@ export function RestorePage() {
     const result = importFromRecoveryToken(nsec.trim());
 
     if (result.success) {
-      toast.showToast('Account restored successfully!', 'success');
+      toast.showToast('Welcome back', 'success');
       setTimeout(() => navigate('/dashboard'), 500);
     } else {
-      toast.showToast(result.error || 'Failed to restore account', 'error');
+      setError('That key didn’t work. Check you copied all of it.');
       setLoading(false);
     }
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-6">
-      <div className="max-w-md w-full">
-        <div className="text-center mb-8">
-          <div className="w-20 h-20 mx-auto mb-6 bg-amber-500/20 rounded-2xl flex items-center justify-center">
-            <Key className="w-10 h-10 text-amber-500" />
-          </div>
-          <h1 className="text-3xl font-bold text-white mb-3">Restore Account</h1>
-          <p className="text-slate-400">
-            Enter your recovery token (nsec) to restore your seller identity and access your
-            earnings.
+    <div className="account-page">
+      <SiteHeader compact />
+      <main className="account-layout">
+        <div className="account-intro">
+          <h1>
+            Restore
+            <br />
+            your account.
+          </h1>
+          <p className="account-description">
+            Paste your recovery key to get back your stashes and earnings.
           </p>
+          <KeyArt className="account-key-art" />
         </div>
 
-        <div className="glass-card p-6">
-          <label className="block text-sm font-medium text-slate-300 mb-2">Recovery Token</label>
+        <section className="account-card" aria-label="Restore">
+          <label htmlFor="recovery-token" className="account-label">
+            Recovery key
+          </label>
           <textarea
+            id="recovery-token"
             value={nsec}
-            onChange={(e) => setNsec(e.target.value)}
-            placeholder="nsec1..."
-            rows={3}
-            className="w-full bg-slate-950 border border-slate-700 rounded-xl p-4 text-amber-400 font-mono text-sm placeholder-slate-600 focus:outline-none focus:border-amber-500 resize-none"
+            onChange={(e) => {
+              setNsec(e.target.value);
+              setError(null);
+            }}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? 'recovery-error' : undefined}
+            placeholder="nsec1…"
+            rows={4}
+            autoComplete="off"
+            spellCheck={false}
+            className="input-field font-mono text-sm resize-none"
           />
+          {error && (
+            <p id="recovery-error" role="alert" className="mt-2 text-sm text-danger">
+              {error}
+            </p>
+          )}
 
-          <div className="bg-slate-800/50 border border-slate-700 rounded-xl p-4 mt-4 mb-6">
-            <p className="text-slate-400 text-sm flex items-start gap-2">
-              <Info className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
-              Your recovery token was shown when you first created a stash. If you've lost it, your
-              funds cannot be recovered.
+          <div className="account-info">
+            <Info className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+            <p>
+              {hasIdentity()
+                ? 'This replaces the account in this browser. Save its key first.'
+                : 'You got it when you made your first stash.'}
             </p>
           </div>
 
           <button
             onClick={handleRestore}
             disabled={loading || !nsec.trim()}
-            className="btn-primary w-full py-4 text-lg"
+            className="btn-primary w-full"
           >
-            {loading ? 'Restoring...' : 'Restore Account'}
+            {loading ? 'Restoring…' : 'Restore account'}
+            <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
           </button>
-        </div>
-
-        <div className="text-center mt-6">
-          <a href="/" className="text-slate-500 hover:text-slate-300 text-sm transition-colors">
-            ← Back to Home
-          </a>
-        </div>
-      </div>
+        </section>
+      </main>
     </div>
   );
 }

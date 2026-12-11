@@ -1,6 +1,6 @@
 import { useState, useCallback, useMemo, useEffect, type DragEvent, type ChangeEvent } from 'react';
 import {
-  CloudUpload,
+  ArrowUpRight,
   FileText,
   FileImage,
   FileVideo,
@@ -20,20 +20,20 @@ interface FileUploaderProps {
 }
 
 function getFileIcon(type: string) {
-  if (type.startsWith('image/')) return <FileImage className="w-6 h-6 text-purple-400" />;
-  if (type.startsWith('video/')) return <FileVideo className="w-6 h-6 text-blue-400" />;
-  if (type.startsWith('audio/')) return <FileAudio className="w-6 h-6 text-pink-400" />;
-  if (type === 'application/pdf') return <FileText className="w-6 h-6 text-red-400" />;
+  if (type.startsWith('image/')) return <FileImage className="w-6 h-6 text-brand" />;
+  if (type.startsWith('video/')) return <FileVideo className="w-6 h-6 text-brand" />;
+  if (type.startsWith('audio/')) return <FileAudio className="w-6 h-6 text-brand" />;
+  if (type === 'application/pdf') return <FileText className="w-6 h-6 text-danger" />;
   if (type.includes('zip') || type.includes('tar') || type.includes('rar') || type.includes('7z'))
-    return <FileArchive className="w-6 h-6 text-yellow-400" />;
+    return <FileArchive className="w-6 h-6 text-warning" />;
   if (
     type.includes('json') ||
     type.includes('xml') ||
     type.includes('javascript') ||
     type.includes('html')
   )
-    return <FileCode className="w-6 h-6 text-green-400" />;
-  return <FileIcon className="w-6 h-6 text-slate-400" />;
+    return <FileCode className="w-6 h-6 text-success" />;
+  return <FileIcon className="w-6 h-6 text-muted" />;
 }
 
 function formatSize(bytes: number): string {
@@ -68,7 +68,7 @@ export function FileUploader({
     (file: File): boolean => {
       const maxBytes = maxSizeMB * 1024 * 1024;
       if (file.size > maxBytes) {
-        setError(`File too large. Max size: ${maxSizeMB}MB`);
+        setError(`That file is over ${maxSizeMB} MB.`);
         return false;
       }
       setError(null);
@@ -122,16 +122,18 @@ export function FileUploader({
   };
 
   // File selected — show rich preview
-  if (selectedFile && !disabled) {
+  if (selectedFile) {
     const fileType = selectedFile.type || 'application/octet-stream';
     return (
       <div className="w-full">
-        <div className="bg-slate-800/50 border border-slate-700 rounded-2xl p-5 relative group">
+        <div className="studio-selected-file">
           <button
             type="button"
             onClick={clearFile}
-            className="absolute top-3 right-3 p-1.5 rounded-lg bg-slate-700/50 hover:bg-slate-600 text-slate-400 hover:text-white transition-colors opacity-0 group-hover:opacity-100"
+            disabled={disabled}
+            className="studio-remove-file"
             title="Remove file"
+            aria-label="Remove selected file"
           >
             <X className="w-4 h-4" />
           </button>
@@ -139,28 +141,29 @@ export function FileUploader({
           <div className="flex items-center gap-4">
             {/* Thumbnail or icon */}
             {preview ? (
-              <div className="w-16 h-16 rounded-xl overflow-hidden border border-slate-600 shrink-0">
-                <img src={preview} alt="Preview" className="w-full h-full object-cover" />
+              <div className="w-16 h-16 rounded-xl overflow-hidden border border-line shrink-0">
+                <img src={preview} alt="" className="w-full h-full object-cover" />
               </div>
             ) : (
-              <div className="w-16 h-16 rounded-xl bg-slate-900/50 border border-slate-600 flex items-center justify-center shrink-0">
-                {getFileIcon(fileType)}
-              </div>
+              <div className="studio-selected-icon">{getFileIcon(fileType)}</div>
             )}
 
             {/* File info */}
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2 mb-1">
-                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                <p className="text-white font-medium truncate">{selectedFile.name}</p>
+                <CheckCircle2 className="w-4 h-4 text-success shrink-0" />
+                <p className="text-ink font-medium truncate">{selectedFile.name}</p>
               </div>
-              <p className="text-slate-400 text-sm">
-                {formatSize(selectedFile.size)} • {fileType.split('/')[1]?.toUpperCase() || 'FILE'}
+              <p className="text-muted text-sm break-all">
+                {formatSize(selectedFile.size)} •{' '}
+                {selectedFile.name.includes('.')
+                  ? selectedFile.name.split('.').pop()?.toUpperCase()
+                  : 'FILE'}
               </p>
             </div>
           </div>
         </div>
-        {error && <p className="mt-3 text-red-400 text-sm text-center">{error}</p>}
+        {error && <p className="mt-3 text-danger text-sm text-center">{error}</p>}
       </div>
     );
   }
@@ -172,38 +175,34 @@ export function FileUploader({
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
-        className={`
-          relative border-2 border-dashed rounded-2xl p-12
-          transition-all duration-300 cursor-pointer
-          ${
-            isDragging
-              ? 'border-orange-500 bg-orange-500/10'
-              : 'border-slate-600 hover:border-orange-400 bg-slate-800/50'
-          }
-          ${disabled ? 'opacity-50 cursor-not-allowed' : ''}
-        `}
+        className={`studio-dropzone ${isDragging ? 'is-dragging' : ''} ${disabled ? 'is-disabled' : ''}`}
       >
         <input
           type="file"
+          aria-label="Choose a file for your stash"
+          aria-describedby="file-size-hint"
           onChange={handleInputChange}
           disabled={disabled}
           className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
         />
 
-        <div className="text-center">
-          <div className="w-14 h-14 mx-auto mb-4 rounded-2xl bg-orange-500/10 border border-orange-500/20 flex items-center justify-center">
-            <CloudUpload
-              className={`w-7 h-7 transition-colors ${isDragging ? 'text-orange-400' : 'text-orange-400/60'}`}
-            />
+        <div className="dropzone-content">
+          <div className="dropzone-paper-stack" aria-hidden="true">
+            <span />
+            <span />
+            <FileIcon size={30} strokeWidth={1.3} />
           </div>
-          <p className="text-lg text-slate-300 mb-2">
-            {isDragging ? 'Drop your file here!' : 'Drag & drop a file here'}
+          <p className="dropzone-title">{isDragging ? 'Drop it.' : 'Drop a file here.'}</p>
+          <span className="dropzone-browse">
+            or browse your files <ArrowUpRight size={15} />
+          </span>
+          <p id="file-size-hint" className="dropzone-hint">
+            Any file. Up to {maxSizeMB} MB.
           </p>
-          <p className="text-sm text-slate-500">or click to browse • Max {maxSizeMB}MB</p>
         </div>
       </div>
 
-      {error && <p className="mt-3 text-red-400 text-sm text-center">{error}</p>}
+      {error && <p className="mt-3 text-danger text-sm text-center">{error}</p>}
     </div>
   );
 }

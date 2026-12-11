@@ -1,8 +1,11 @@
 import { useState } from 'react';
-import { Key, Copy, Check, AlertTriangle, Eye, EyeOff } from 'lucide-react';
+import { Copy, Check, AlertTriangle, Eye, EyeOff, ArrowUpRight } from 'lucide-react';
 import { getRecoveryToken, acknowledgeRecovery } from '../lib/identity';
 import { useToast } from './useToast';
 import { copyToClipboard } from '../lib/clipboard';
+import { SiteHeader } from './SiteHeader';
+import { KeyArt } from './art';
+import './account.css';
 
 interface RecoveryTokenModalProps {
   onComplete: () => void;
@@ -19,7 +22,7 @@ export function RecoveryTokenModal({ onComplete }: RecoveryTokenModalProps) {
     const success = await copyToClipboard(recoveryToken);
     if (success) {
       setCopied(true);
-      toast.showToast('Recovery token copied!', 'success');
+      toast.showToast('Recovery key copied', 'success');
       setTimeout(() => setCopied(false), 2000);
     } else {
       toast.showToast('Failed to copy', 'error');
@@ -34,92 +37,77 @@ export function RecoveryTokenModal({ onComplete }: RecoveryTokenModalProps) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
-      <div className="bg-slate-900 border border-slate-800 rounded-3xl max-w-md w-full p-6 shadow-2xl">
-        <div className="text-center mb-6">
-          <div className="w-16 h-16 mx-auto mb-4 bg-amber-500/20 rounded-2xl flex items-center justify-center">
-            <Key className="w-8 h-8 text-amber-500" />
-          </div>
-          <h2 className="text-2xl font-bold text-white mb-2">Your Recovery Token</h2>
-          <p className="text-slate-400 text-sm">
-            This is the only way to recover your funds. Save it somewhere safe!
+    <div className="account-page">
+      <SiteHeader compact bare />
+      <main className="account-layout">
+        <div className="account-intro">
+          <h1>
+            First, save
+            <br />
+            your recovery key.
+          </h1>
+          <p className="account-description">
+            It’s your login. There is no email or password. Keep it in a password manager.
           </p>
+          <KeyArt className="account-key-art" />
         </div>
 
-        <div className="bg-slate-950 border border-slate-800 rounded-xl p-4 mb-4">
-          <div className="font-mono text-sm text-amber-400 break-all select-all leading-relaxed">
-            {revealed
-              ? recoveryToken
-              : '••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••'}
-          </div>
-          <button
-            onClick={() => setRevealed(!revealed)}
-            className="mt-3 text-xs text-slate-500 hover:text-slate-300 transition-colors flex items-center gap-1.5"
-          >
-            {revealed ? (
-              <>
-                <EyeOff className="w-3.5 h-3.5" />
-                Hide token
-              </>
-            ) : (
-              <>
-                <Eye className="w-3.5 h-3.5" />
-                Reveal token
-              </>
-            )}
-          </button>
-        </div>
+        <section className="account-card" aria-labelledby="recovery-title">
+          <h2 id="recovery-title">Your recovery key</h2>
 
-        <button
-          onClick={handleCopy}
-          className={`w-full py-3 rounded-xl font-semibold transition-all mb-6 flex items-center justify-center gap-2 ${
-            copied ? 'bg-emerald-600 text-white' : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
-          }`}
-        >
-          {copied ? (
-            <>
-              <Check className="w-5 h-5" />
-              Copied!
-            </>
-          ) : (
-            <>
-              <Copy className="w-5 h-5" />
-              Copy to Clipboard
-            </>
-          )}
-        </button>
-
-        <div className="bg-rose-500/10 border border-rose-500/30 rounded-xl p-4 mb-6">
-          <div className="flex gap-3">
-            <AlertTriangle className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
-            <div className="text-sm text-rose-300">
-              <p className="font-semibold mb-1">If you lose this token, you lose your funds.</p>
-              <p className="text-rose-400/80">There is no recovery. Save it before continuing.</p>
+          <div className="account-token">
+            <div className="font-mono text-sm text-ink break-all select-all leading-relaxed">
+              {revealed
+                ? recoveryToken
+                : '••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••'}
             </div>
+            <button
+              type="button"
+              onClick={() => setRevealed(!revealed)}
+              aria-pressed={revealed}
+              className="account-reveal"
+            >
+              {revealed ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              {revealed ? 'Hide' : 'Show'}
+            </button>
           </div>
-        </div>
 
-        <label className="flex items-start gap-3 mb-6 cursor-pointer group">
-          <input
-            type="checkbox"
-            checked={acknowledged}
-            onChange={(e) => setAcknowledged(e.target.checked)}
-            className="w-5 h-5 mt-0.5 rounded border-slate-600 bg-slate-800 text-amber-500 
-                       focus:ring-amber-500 focus:ring-offset-0 cursor-pointer"
-          />
-          <span className="text-sm text-slate-300 group-hover:text-white transition-colors">
-            I have saved my recovery token in a safe place
-          </span>
-        </label>
+          <button
+            type="button"
+            onClick={handleCopy}
+            className={`account-copy ${copied ? 'is-copied' : ''}`}
+          >
+            {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+            {copied ? 'Copied' : 'Copy recovery key'}
+          </button>
 
-        <button
-          onClick={handleContinue}
-          disabled={!acknowledged}
-          className="btn-primary w-full py-4 text-lg"
-        >
-          Continue to Stashu
-        </button>
-      </div>
+          <div className="account-warning">
+            <AlertTriangle className="w-5 h-5 shrink-0" aria-hidden="true" />
+            <p>
+              <strong>Never share it.</strong> Lose it and nobody can get your earnings back.
+            </p>
+          </div>
+
+          <label className="account-acknowledge">
+            <input
+              type="checkbox"
+              checked={acknowledged}
+              onChange={(e) => setAcknowledged(e.target.checked)}
+            />
+            <span>I saved my recovery key.</span>
+          </label>
+
+          <button
+            type="button"
+            onClick={handleContinue}
+            disabled={!acknowledged}
+            className="btn-primary w-full"
+          >
+            Continue
+            <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
+          </button>
+        </section>
+      </main>
     </div>
   );
 }

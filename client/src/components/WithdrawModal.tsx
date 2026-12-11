@@ -1,8 +1,9 @@
-import { useState } from 'react';
-import { Zap, X, AlertTriangle, Check, Loader2, Lightbulb } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Zap, X, AlertTriangle, Check, Loader2 } from 'lucide-react';
 import { getWithdrawQuote, executeWithdraw, resolveLnAddress } from '../lib/api';
 import { getPublicKeyHex } from '../lib/identity';
 import { useToast } from './useToast';
+import { keepTabInside } from '../lib/focusTrap';
 
 interface WithdrawModalProps {
   totalSats: number;
@@ -21,7 +22,7 @@ export function WithdrawModal({ totalSats, onClose, onSuccess }: WithdrawModalPr
   const [quote, setQuote] = useState<{
     totalSats: number;
     feeSats: number;
-    netSats: number;
+    invoiceAmountSats: number;
   } | null>(null);
   const [result, setResult] = useState<{
     feeSats: number;
@@ -29,13 +30,14 @@ export function WithdrawModal({ totalSats, onClose, onSuccess }: WithdrawModalPr
     destination: string;
   } | null>(null);
   const toast = useToast();
+  const dialogRef = useRef<HTMLDivElement>(null);
 
   const isLnAddress = (input: string) => input.includes('@') && input.includes('.');
 
   const handleGetQuote = async () => {
     const input = invoice.trim();
     if (!input) {
-      setError('Please paste a Lightning invoice or address');
+      setError('Paste a Lightning invoice or address.');
       return;
     }
 
@@ -54,7 +56,7 @@ export function WithdrawModal({ totalSats, onClose, onSuccess }: WithdrawModalPr
         const netAmount = totalSats - tempQuote.feeSats;
         if (netAmount <= 0) {
           setResolving(false);
-          setError(`Balance too low to cover the ${tempQuote.feeSats} sat network fee`);
+          setError(`Not enough to cover the ${tempQuote.feeSats} sat fee.`);
           return;
         }
 
@@ -68,7 +70,7 @@ export function WithdrawModal({ totalSats, onClose, onSuccess }: WithdrawModalPr
         setQuote(finalQuote);
         setStep('confirm');
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Failed to resolve Lightning address');
+        setError(err instanceof Error ? err.message : 'Couldn’t reach that Lightning address.');
       } finally {
         setResolving(false);
       }
@@ -77,12 +79,11 @@ export function WithdrawModal({ totalSats, onClose, onSuccess }: WithdrawModalPr
 
     // BOLT11 invoice flow
     if (!input.toLowerCase().startsWith('lnbc')) {
-      setError(
-        'Invalid input. Enter a BOLT11 invoice (lnbc...) or Lightning address (user@domain.com)'
-      );
+      setError('That’s not a Lightning invoice (lnbc…) or address (you@wallet.com).');
       return;
     }
 
+    setResolving(true);
     try {
       const pubkey = getPublicKeyHex();
       const quoteData = await getWithdrawQuote(pubkey, bolt11);
@@ -92,11 +93,10 @@ export function WithdrawModal({ totalSats, onClose, onSuccess }: WithdrawModalPr
       if (needed > quoteData.totalSats) {
         const maxWithdrawable = quoteData.totalSats - quoteData.feeSats;
         if (maxWithdrawable <= 0) {
-          setError(`Balance too low to cover the ${quoteData.feeSats} sat network fee`);
+          setError(`Not enough to cover the ${quoteData.feeSats} sat fee.`);
         } else {
           setError(
-            `Invoice is for ${quoteData.invoiceAmountSats} sats, but with the ${quoteData.feeSats} sat fee you need ${needed} sats total. ` +
-              `You only have ${quoteData.totalSats}. Create an invoice for at most ${maxWithdrawable} sats.`
+            `With the ${quoteData.feeSats} sat fee, the most you can withdraw is ${maxWithdrawable} sats. Make an invoice for ${maxWithdrawable} or less.`
           );
         }
         return;
@@ -105,7 +105,9 @@ export function WithdrawModal({ totalSats, onClose, onSuccess }: WithdrawModalPr
       setQuote(quoteData);
       setStep('confirm');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to get fee estimate');
+      setError(err instanceof Error ? err.message : 'Couldn’t check the fee. Try again.');
+    } finally {
+      setResolving(false);
     }
   };
 
@@ -133,7 +135,7 @@ export function WithdrawModal({ totalSats, onClose, onSuccess }: WithdrawModalPr
         destination,
       });
       setStep('done');
-      toast.showToast('⚡ Withdrawal successful!', 'success');
+      toast.showToast('Withdrawn', 'success');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Withdrawal failed');
       setStep('confirm');
@@ -147,23 +149,55 @@ export function WithdrawModal({ totalSats, onClose, onSuccess }: WithdrawModalPr
     onClose();
   };
 
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && step !== 'processing') handleClose();
+      keepTabInside(event, dialogRef.current);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  useEffect(() => {
+    const opener = document.activeElement as HTMLElement | null;
+    document.body.classList.add('modal-open');
+    dialogRef.current?.focus();
+    return () => {
+      document.body.classList.remove('modal-open');
+      opener?.focus();
+    };
+  }, []);
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
-      <div className="bg-slate-900 border border-slate-800 rounded-3xl max-w-md w-full p-6 shadow-2xl">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-ink/35 backdrop-blur-sm"
+      onClick={(event) => {
+        if (event.target === event.currentTarget && step !== 'processing') handleClose();
+      }}
+    >
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Withdraw"
+        className="bg-surface border-[2.5px] border-ink rounded-[22px] max-w-md w-full max-h-[90dvh] overflow-y-auto p-6 shadow-[0_6px_0_#252b22]"
+      >
         {/* Header */}
         <div className="flex items-center justify-between mb-6">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 bg-amber-500/20 rounded-xl flex items-center justify-center">
-              <Zap className="w-5 h-5 text-amber-400" />
+            <div className="w-10 h-10 bg-warning-soft rounded-xl flex items-center justify-center">
+              <Zap className="w-5 h-5 text-warning" />
             </div>
-            <h2 className="text-xl font-bold text-white">Withdraw to Lightning</h2>
+            <h2 className="modal-title">Withdraw</h2>
           </div>
           {step !== 'processing' && (
             <button
               onClick={handleClose}
-              className="p-2 hover:bg-slate-800 rounded-lg transition-colors"
+              aria-label="Close"
+              className="grid h-11 w-11 place-items-center hover:bg-sunken rounded-lg transition-colors"
             >
-              <X className="w-5 h-5 text-slate-400" />
+              <X className="w-5 h-5 text-muted" />
             </button>
           )}
         </div>
@@ -171,50 +205,42 @@ export function WithdrawModal({ totalSats, onClose, onSuccess }: WithdrawModalPr
         {/* Step 1: Invoice Input */}
         {step === 'input' && (
           <>
-            <div className="bg-slate-800/50 border border-slate-700 rounded-xl p-4 mb-4">
-              <p className="text-slate-300 text-sm">
-                Available:{' '}
-                <strong className="text-orange-400">{totalSats.toLocaleString()} sats</strong>
+            <div className="bg-surface border border-line rounded-xl p-4 mb-4">
+              <p className="text-ink text-sm">
+                Available: <strong className="text-brand">{totalSats.toLocaleString()} sats</strong>
               </p>
             </div>
 
-            <label className="block text-sm font-medium text-slate-300 mb-2">
-              Lightning Invoice or Address
+            <label htmlFor="withdraw-invoice" className="block text-sm font-medium text-ink mb-2">
+              Lightning invoice or address
             </label>
             <textarea
+              id="withdraw-invoice"
               value={invoice}
               onChange={(e) => setInvoice(e.target.value)}
-              placeholder="lnbc... or user@domain.com"
+              placeholder="lnbc… or you@wallet.com"
               rows={3}
-              className="w-full bg-slate-950 border border-slate-700 rounded-xl p-4 text-amber-400 font-mono text-sm placeholder-slate-600 focus:outline-none focus:border-amber-500 resize-none mb-2"
+              className="w-full bg-paper border border-line rounded-xl p-4 text-warning font-mono text-sm placeholder-muted focus:border-warning resize-none mb-4"
             />
-            <p className="text-slate-500 text-xs mb-1">
-              Paste a BOLT11 invoice or a Lightning address (e.g. you@domain.com)
-            </p>
-            <p className="text-slate-500 text-xs mb-4 flex items-start gap-1">
-              <Lightbulb className="w-3.5 h-3.5 mt-0.5 shrink-0 text-amber-500/60" />
-              Use an always-online wallet for reliable payments. Self-custodial mobile wallets may
-              miss payments when offline.
-            </p>
 
             {error && (
-              <div className="bg-rose-500/10 border border-rose-500/30 rounded-xl p-3 mb-4">
-                <p className="text-rose-400 text-sm">{error}</p>
+              <div className="bg-danger-soft border border-danger/25 rounded-xl p-3 mb-4">
+                <p className="text-danger text-sm">{error}</p>
               </div>
             )}
 
             <button
               onClick={handleGetQuote}
               disabled={!invoice.trim() || resolving}
-              className="btn-primary w-full py-3"
+              className="btn-primary w-full"
             >
-              {resolving ? (
+              {resolving && isLnAddress(invoice.trim()) ? (
                 <span className="flex items-center justify-center gap-2">
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  Resolving address...
+                  Checking address…
                 </span>
               ) : (
-                'Get Fee Estimate'
+                'Check fee'
               )}
             </button>
           </>
@@ -224,35 +250,44 @@ export function WithdrawModal({ totalSats, onClose, onSuccess }: WithdrawModalPr
         {step === 'confirm' && quote && (
           <>
             <div className="space-y-3 mb-6">
-              <div className="flex justify-between items-center py-3 border-b border-slate-800">
-                <span className="text-slate-400">Available balance</span>
-                <span className="text-white font-semibold">
+              <div className="flex justify-between items-center py-3 border-b border-line">
+                <span className="text-muted">Available balance</span>
+                <span className="text-ink font-semibold">
                   {quote.totalSats.toLocaleString()} sats
                 </span>
               </div>
-              <div className="flex justify-between items-center py-3 border-b border-slate-800">
-                <span className="text-slate-400">Network fee (estimate)</span>
-                <span className="text-rose-400 font-semibold">−{quote.feeSats} sats</span>
+              <div className="flex justify-between items-center py-3 border-b border-line">
+                <span className="text-muted">Lightning fee (estimate)</span>
+                <span className="text-danger font-semibold">−{quote.feeSats} sats</span>
               </div>
               <div className="flex justify-between items-center py-3">
-                <span className="text-slate-300 font-medium">You receive</span>
-                <span className="text-amber-400 font-bold text-lg">
-                  {quote.netSats.toLocaleString()} sats
+                <span className="text-ink font-medium">You receive</span>
+                <span className="text-warning font-bold text-lg">
+                  {quote.invoiceAmountSats.toLocaleString()} sats
                 </span>
               </div>
+              {quote.totalSats - quote.invoiceAmountSats - quote.feeSats > 0 && (
+                <div className="flex justify-between items-center py-3 border-t border-line">
+                  <span className="text-muted">Stays in your balance (about)</span>
+                  <span className="text-ink font-semibold">
+                    {(quote.totalSats - quote.invoiceAmountSats - quote.feeSats).toLocaleString()}{' '}
+                    sats
+                  </span>
+                </div>
+              )}
             </div>
 
             {error && (
-              <div className="bg-rose-500/10 border border-rose-500/30 rounded-xl p-3 mb-4">
-                <p className="text-rose-400 text-sm">{error}</p>
+              <div className="bg-danger-soft border border-danger/25 rounded-xl p-3 mb-4">
+                <p className="text-danger text-sm">{error}</p>
               </div>
             )}
 
-            <div className="bg-amber-500/10 border border-amber-500/20 rounded-xl p-3 mb-6 flex items-start gap-2">
-              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-300" />
-              <p className="text-amber-300 text-sm">
-                This will withdraw <strong>all</strong> your unclaimed earnings. This action cannot
-                be undone.
+            <div className="bg-warning-soft border border-warning/25 rounded-xl p-3 mb-6 flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-warning" />
+              <p className="text-warning text-sm">
+                {resolvedInvoice ? 'This sends your whole balance.' : 'This pays the invoice.'} It
+                can’t be undone.
               </p>
             </div>
 
@@ -262,11 +297,11 @@ export function WithdrawModal({ totalSats, onClose, onSuccess }: WithdrawModalPr
                   setStep('input');
                   setError(null);
                 }}
-                className="flex-1 py-3 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl font-semibold transition-colors"
+                className="btn-quiet flex-1"
               >
                 Back
               </button>
-              <button onClick={handleWithdraw} className="btn-primary flex-1 py-3">
+              <button onClick={handleWithdraw} className="btn-primary flex-1">
                 <Zap className="w-4 h-4" />
                 Withdraw
               </button>
@@ -277,49 +312,41 @@ export function WithdrawModal({ totalSats, onClose, onSuccess }: WithdrawModalPr
         {/* Step 3: Processing */}
         {step === 'processing' && (
           <div className="text-center py-8">
-            <Loader2 className="w-12 h-12 text-amber-400 animate-spin mx-auto mb-4" />
-            <p className="text-white font-semibold mb-2">Processing withdrawal...</p>
-            <p className="text-slate-400 text-sm">
-              Aggregating tokens and paying Lightning invoice. This may take a moment.
-            </p>
+            <Loader2 className="w-12 h-12 text-warning animate-spin mx-auto mb-4" />
+            <p className="text-ink font-semibold mb-2">Sending…</p>
+            <p className="text-muted text-sm">This can take a few seconds. Keep this open.</p>
           </div>
         )}
 
         {/* Step 4: Done */}
         {step === 'done' && result && (
           <div className="text-center py-4">
-            <div className="w-16 h-16 mx-auto mb-4 bg-emerald-500/20 rounded-2xl flex items-center justify-center">
-              <Check className="w-8 h-8 text-emerald-400" />
+            <div className="w-16 h-16 mx-auto mb-4 bg-success-soft rounded-2xl flex items-center justify-center">
+              <Check className="w-8 h-8 text-success" />
             </div>
-            <h3 className="text-2xl font-bold text-white mb-2">Withdrawn!</h3>
-            <p className="text-slate-400 mb-6">
-              Your sats are on their way to your Lightning wallet.
-            </p>
+            <h3 className="text-2xl font-bold text-ink mb-2">Sent</h3>
+            <p className="text-muted mb-6">The sats are in your Lightning wallet.</p>
 
-            <div className="bg-slate-800/50 border border-slate-700 rounded-xl p-4 mb-6 text-left">
+            <div className="bg-surface border border-line rounded-xl p-4 mb-6 text-left">
               <div className="text-sm mb-2">
-                <span className="text-slate-400">Sent to</span>
-                <p className="text-slate-300 font-mono text-xs break-all mt-1">
-                  {result.destination}
-                </p>
+                <span className="text-muted">Sent to</span>
+                <p className="text-ink font-mono text-xs break-all mt-1">{result.destination}</p>
               </div>
               <div className="flex justify-between text-sm mb-2">
-                <span className="text-slate-400">Fee paid</span>
-                <span className="text-slate-300">{result.feeSats} sats</span>
+                <span className="text-muted">Lightning fee</span>
+                <span className="text-ink">{result.feeSats} sats</span>
               </div>
               {result.preimage && (
                 <div className="text-sm">
-                  <span className="text-slate-400">Preimage</span>
-                  <p className="text-slate-500 font-mono text-xs break-all mt-1">
-                    {result.preimage}
-                  </p>
+                  <span className="text-muted">Payment proof</span>
+                  <p className="text-muted font-mono text-xs break-all mt-1">{result.preimage}</p>
                 </div>
               )}
             </div>
 
             <button
               onClick={handleClose}
-              className="w-full py-3 bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl font-semibold transition-colors"
+              className="w-full py-3 bg-success hover:bg-success/90 text-white rounded-xl font-semibold transition-colors"
             >
               Done
             </button>
