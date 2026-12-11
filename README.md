@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="client/src/assets/logo.png" alt="Stashu Logo" width="120">
+  <img src="docs/logo.png" alt="Stashu" width="96">
   <h1>Stashu</h1>
   <p>
     <strong>Sell encrypted files for sats with previews buyers can verify.</strong>
@@ -8,17 +8,26 @@
     <a href="https://stashu.dev">Website</a> &middot;
     <a href="#how-it-works">How it works</a> &middot;
     <a href="#verified-peek">Verified Peek</a> &middot;
-    <a href="#security-model">Security</a>
+    <a href="#security-model">Security</a> &middot;
+    <a href="#quick-start">Run it</a>
   </p>
 </div>
+
+<p align="center">
+  <img src="docs/screenshots/home.jpg" alt="Stashu home page: a paper squirrel stashes files on a floating island" width="900">
+</p>
+<p align="center">
+  <img src="docs/screenshots/buyer.jpg" alt="Buyer page with a free sample and a Lightning invoice" width="440">
+  <img src="docs/screenshots/sell.jpg" alt="Creating a stash with a free sample" width="440">
+</p>
 
 ---
 
 ## Why Stashu?
 
-Stashu is a privacy-first pay-to-unlock file marketplace. Sellers create a stash
-in the browser, buyers unlock it with Lightning or Cashu ecash, and no platform
-account is required.
+Sell any file for sats with one link. The file is encrypted in your browser,
+buyers pay with Lightning or Cashu ecash, and nobody needs an account, an email
+or a card.
 
 - **Client-side sealing** - hidden file regions are encrypted in the browser
   before upload. Any seller-selected preview is intentionally public.
@@ -100,8 +109,8 @@ get a no-public-preview commitment check after unlock.
 ## Public Manifest
 
 Each stash exposes a versioned, machine-readable manifest at
-`GET /api/stash/:id/manifest` (`stashu-manifest-v1`) so external tools — a CLI,
-SDK, embed card, or agent — can inspect a stash and verify the same preview
+`GET /api/stash/:id/manifest` (`stashu-manifest-v1`) so external tools (a CLI,
+SDK, embed card, or agent) can inspect a stash and verify the same preview
 proofs the buyer UI checks. It contains public info only: id, title, price,
 file name/size, sealed blob URL and hash, generated preview and proof, payment
 methods, unlock/pay endpoint paths, and a `legacy` flag for pre-sealed stashes.
@@ -110,7 +119,7 @@ Threat model: the manifest discloses nothing beyond what the existing public
 stash endpoint already returns to anyone holding the share link. It never
 contains the decrypt key, the proof secret (`contentSalt`), Cashu tokens, or
 the seller pubkey. Stash ids are random UUIDs and there is no global listing
-endpoint, so manifests are unlisted-by-link — though stashes a seller publishes
+endpoint, so manifests are unlisted-by-link, though stashes a seller publishes
 to their storefront are intentionally discoverable via `GET /api/seller/:pubkey`.
 Manifests do NOT protect against a link holder republishing their contents.
 
@@ -119,6 +128,7 @@ Manifests do NOT protect against a link holder republishing their contents.
 | Layer      | Technology                                |
 | ---------- | ----------------------------------------- |
 | Frontend   | React 19, Vite, TypeScript, TailwindCSS 4 |
+| Home page  | three.js, loaded only on the home page    |
 | Backend    | Hono, TypeScript, better-sqlite3          |
 | Database   | SQLite with WAL mode and foreign keys     |
 | Storage    | Blossom                                   |
@@ -161,9 +171,9 @@ after a valid unlock.
 | Seller quality         | Verified Peek proves that the public excerpt is used by the locked package. It cannot prove before unlock that hidden regions are useful, representative, or decrypt successfully. A dishonest seller can still sell low-quality content or deliberately break delivery.                                                                                                                                                                                |
 | Prepayment bandwidth   | Sealed blobs with a public peek are fetched and hash-checked before payment so the buyer can verify the locked package. Large previewed files therefore consume download bandwidth before unlock.                                                                                                                                                                                                                                                       |
 | Single mint dependency | The server currently uses one configured Cashu mint through `MINT_URL`.                                                                                                                                                                                                                                                                                                                                                                                 |
-| Re-download window     | Buyers re-download with a per-device claim token in browser local storage that expires after the seller's window (1-30 days, default 7). It is not a shareable link, so clearing the browser ends re-download access.                                                                                                                                                                                                                                   |
+| Re-download window     | Buyers re-download with a per-device claim token in browser local storage that expires after the seller's window (1, 7 or 30 days, default 7). It is not a shareable link, so clearing the browser ends re-download access.                                                                                                                                                                                                                             |
 | Share card metadata    | A stash link is served with Open Graph tags, and `/s/:id/card.png` renders the title, price and file size into a public image, so chat apps and Nostr clients preview the real stash. Those fields were already public through the stash API and the card adds no new ones, but link previews hand them to crawlers and chat providers, so the title should never itself be the secret. Seller text is escaped before it reaches the page or the image. |
-| Blob storage trust     | Sealed blobs live on public Blossom servers (default presets: Ditto, Data Haus) that publish no retention guarantee or SLA and can change upload policy at any time — blossom.primal.net did exactly that and now rejects encrypted blobs. Uploads fail over across presets and mirror for redundancy, but sellers should keep their original files. Self-hosting a Blossom server is the reliable option.                                              |
+| Blob storage trust     | Sealed blobs live on public Blossom servers (default presets: Ditto, Data Haus) that publish no retention guarantee or SLA and can change upload policy at any time. blossom.primal.net did exactly that and now rejects encrypted blobs. Uploads fail over across presets and mirror for redundancy, but sellers should keep their original files. Self-hosting a Blossom server is the reliable option.                                               |
 
 ## Quick Start
 
@@ -255,9 +265,16 @@ update, `git pull` and rerun the last command.
 - [x] Storefront publishing controls
 - [x] Verified Peek for text-like files
 - [x] Public machine-readable manifest per stash
-- [ ] Rich previews for images, PDFs, and archives
-- [ ] Stash lifecycle controls for editing, unpublishing, and deleting
-- [ ] Clearer fee estimates before withdrawal
+- [x] Cut-paper redesign of every page, with a playable home page
+- [ ] Pay what you want, plus editing, unpublishing and deleting stashes
+- [ ] A dollar estimate next to sat prices
+- [ ] A buyer library that keeps purchases across devices, with no account
+- [ ] Verified previews for images, audio, archives and AI model files
+
+### Agents
+
+- [ ] Pay-per-request checkout for agents (Cashu `402`, NUT-24)
+- [ ] A CLI and MCP server to inspect, verify and buy a stash
 
 ### V2: Trust-Minimized
 
@@ -277,6 +294,6 @@ guidelines.
 
 MIT
 
-The Outfit faces in `server/assets/fonts`, used to render share card images,
-are licensed under the SIL Open Font License 1.1 — see the `OFL.txt` beside
-them.
+Fonts are licensed under the SIL Open Font License 1.1: Bricolage Grotesque and
+Outfit in `client/public/fonts`, and the Outfit faces in `server/assets/fonts`
+used to render share card images. Each folder has the license text.
