@@ -8,16 +8,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- New home page: a 3D paper island where the Stashu squirrel stashes files (click it or drop a real file on it), a scroll story that shows a sale from seal to unlock, and a short "Stash run" game
+- Paper illustrations for empty, expired, broken and not-found states, a new favicon and a new share card
 - Public machine-readable manifest endpoint per stash
 - Configurable per-stash re-download window, so sellers decide how long a buyer can come back
 
 ### Changed
 
+- Every page redesigned to match the new home: one pill button style, chunky titles, cut-paper art and plainer, shorter wording
+- Pages load lighter: web fonts instead of TTF files, and the home page's 3D scene and game load only on the home page
+- Restore shows a wrong key under the field instead of a short popup, and warns before replacing the account in this browser
+- The withdraw confirmation shows what stays in your balance when you pay a smaller invoice
 - Verified Peek is now bound to the sealed stash package, so a preview cannot be swapped for one taken from different content
 - Blossom uploads pick a server that accepts encrypted blobs and fail over when one rejects them; primal is kept as a download fallback for stashes uploaded before the switch
 
 ### Fixed
 
+- A raw parser error showed on every page when the API answered with an HTML error page
+- A long description with no spaces made the buyer page thousands of pixels wide
+- The share link on the sell success screen made phones scroll sideways
+- Descriptions over 2,000 characters were rejected only after the file was already uploaded
+- Keyboard focus could leave the withdraw dialogs, and some text fields showed no focus ring
+- When the server can't be reached, the message now says to refresh and check what went through, instead of suggesting a blind retry
 - Unresponsive Cashu mints now time out instead of leaving buyers waiting indefinitely
 - Sealed blobs are cached by hash rather than re-fetched
 - Settings page works out its initial state upfront instead of rendering once and then filling it in
