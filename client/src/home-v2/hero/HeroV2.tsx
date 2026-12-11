@@ -130,7 +130,7 @@ export function HeroV2() {
     >
       {/* Depth: soft coins far behind the island and big blurred ones in front. */}
       <div className="v2-depth is-back" aria-hidden="true">
-        <img src="/art/coin.webp" alt="" style={{ left: '78%', top: '14%', width: 46 }} />
+        <img src="/art/coin.webp" alt="" style={{ left: '58%', top: '18%', width: 46 }} />
         <img src="/art/coin.webp" alt="" style={{ left: '90%', top: '58%', width: 34 }} />
       </div>
       {fallback ? (
@@ -150,7 +150,7 @@ export function HeroV2() {
 
       <div className="v2-depth is-front" aria-hidden="true">
         <img src="/art/coin.webp" alt="" style={{ left: '1%', top: '92%', width: 96 }} />
-        <img src="/art/coin.webp" alt="" style={{ left: '99%', top: '12%', width: 72 }} />
+        <img src="/art/coin.webp" alt="" style={{ left: '97%', top: '34%', width: 72 }} />
       </div>
 
       <div className="v2-hero-copy page-width">

@@ -251,7 +251,8 @@
   .v2-hint {
     display: none;
   }
-  .v2-depth.is-front {
+  /* Phone: the text spans the width, so no blurred coins behind or over it. */
+  .v2-depth {
     display: none;
   }
   /* Phone: the counter sits in the flow, under the buttons, clear of the island. */

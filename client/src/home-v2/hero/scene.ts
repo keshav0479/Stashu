@@ -145,6 +145,8 @@ export function createHeroScene(
   };
 
   // ---------- stars
+  let starPos = new Float32Array(0);
+  const starGeo = track(new THREE.BufferGeometry());
   {
     const n = opts.mobile ? 260 : 600;
     const pos = new Float32Array(n * 3);
@@ -156,13 +158,15 @@ export function createHeroScene(
       pos[i * 3 + 1] = r * Math.cos(ph) - 4;
       pos[i * 3 + 2] = r * Math.sin(ph) * Math.sin(th) - 12;
     }
-    const geo = track(new THREE.BufferGeometry());
-    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    starPos = pos;
+    starGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     const mat = track(
       new THREE.PointsMaterial({ color: C.lilac, size: 0.09, transparent: true, opacity: 0.85 })
     );
-    scene.add(new THREE.Points(geo, mat));
+    scene.add(new THREE.Points(starGeo, mat));
   }
+
+  const pebbles: THREE.Object3D[] = [];
 
   // ---------- island
   const world = new THREE.Group();
@@ -224,6 +228,7 @@ export function createHeroScene(
       world.add(m);
     }
     const pebbleGeo = track(new THREE.DodecahedronGeometry(0.28, 0));
+    // Pebbles hang under the island; they hide if they would sit on the hint.
     for (let i = 0; i < 5; i++) {
       const m = new THREE.Mesh(pebbleGeo, rockMat);
       const a = rand(0, Math.PI * 2);
@@ -234,6 +239,7 @@ export function createHeroScene(
       );
       m.scale.setScalar(rand(0.6, 1.3));
       world.add(m);
+      pebbles.push(m);
     }
   }
 
@@ -403,8 +409,6 @@ export function createHeroScene(
     const count = opts.mobile ? 7 : 12;
     for (let i = 0; i < count; i++) {
       const a = (i / count) * Math.PI * 2 + rand(-0.2, 0.2);
-      // On wide screens the headline sits left of the island: keep floaters off it.
-      if (!opts.mobile && Math.cos(a) < -0.35) continue;
       const isCoin = i % 3 !== 0;
       const obj = isCoin ? makeCoin() : makeEnvelope();
       const r = rand(5.6, 7.4);
@@ -557,8 +561,9 @@ export function createHeroScene(
     // Keep drops in front of the tree, so the squirrel never runs through the trunk.
     if (target.z < TREE.z + 1.1 && Math.abs(target.x - TREE.x) < 1.8) target.z = TREE.z + 1.1;
     const obj = makeEnvelope();
-    obj.scale.setScalar(0.6);
-    obj.position.set(target.x, 7, target.z);
+    // Start under the header and grow in, so a file never slides in over the nav.
+    obj.scale.setScalar(0.01);
+    obj.position.set(target.x, 4.6, target.z);
     obj.rotation.set(rand(-1, 1), rand(-1, 1), rand(-1, 1));
     world.add(obj);
     drops.push({
@@ -613,6 +618,13 @@ export function createHeroScene(
   };
 
   // ---------- pointer, scroll, resize
+  const project = (v: THREE.Vector3) => {
+    tmpV2.copy(v).project(camera);
+    return {
+      x: (tmpV2.x * 0.5 + 0.5) * canvas.clientWidth,
+      y: (-tmpV2.y * 0.5 + 0.5) * canvas.clientHeight,
+    };
+  };
   const pointer = new THREE.Vector2(0, 0);
   const pointerS = new THREE.Vector2(0, 0);
   let scroll = 0;
@@ -632,10 +644,43 @@ export function createHeroScene(
     // Phone: push the island into the lower part, under the text.
     else camera.setViewOffset(w, h, 0, -h * 0.25, w, h);
     camera.updateProjectionMatrix();
+    keepOffText();
+  };
+
+  // Stars, floaters and pebbles never sit on the header, the headline or the hint.
+  const keepOffText = () => {
+    const c = canvas.getBoundingClientRect();
+    const boxes = ['.site-header', '.v2-hero-copy', '.v2-hint', '.v2-hud']
+      .map((q) => document.querySelector(q)?.getBoundingClientRect())
+      .filter((r): r is DOMRect => !!r && r.width > 0);
+    camera.position.copy(camBase);
+    camera.lookAt(lookAt.x, lookAt.y + WORLD_Y, lookAt.z);
+    camera.updateMatrixWorld();
+    world.position.y = WORLD_Y;
+    world.updateMatrixWorld(true);
+    // Near pieces swing more as the camera follows the pointer, so give them more room.
+    const onText = (v: THREE.Vector3, pad: number) => {
+      const p = project(v);
+      const x = p.x + c.left;
+      const y = p.y + c.top;
+      return boxes.some(
+        (b) => x > b.left - pad && x < b.right + pad && y > b.top - pad && y < b.bottom + pad
+      );
+    };
+    const kept: number[] = [];
+    for (let i = 0; i < starPos.length; i += 3) {
+      tmpV.set(starPos[i], starPos[i + 1], starPos[i + 2]);
+      if (!onText(tmpV, 24)) kept.push(starPos[i], starPos[i + 1], starPos[i + 2]);
+    }
+    starGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(kept), 3));
+    for (const f of floaters) f.obj.visible = !onText(f.base, 90);
+    for (const m of pebbles) m.visible = !onText(m.getWorldPosition(tmpV), 40);
   };
   const ro = new ResizeObserver(resize);
   ro.observe(canvas);
   resize();
+  // The headline box settles once the fonts load.
+  document.fonts?.ready.then(keepOffText);
 
   // ---------- loop
   const clock = new THREE.Clock();
@@ -651,14 +696,6 @@ export function createHeroScene(
     }
   });
   io.observe(canvas);
-
-  const project = (v: THREE.Vector3) => {
-    tmpV2.copy(v).project(camera);
-    return {
-      x: (tmpV2.x * 0.5 + 0.5) * canvas.clientWidth,
-      y: (-tmpV2.y * 0.5 + 0.5) * canvas.clientHeight,
-    };
-  };
 
   function frame() {
     raf = 0;
@@ -701,6 +738,8 @@ export function createHeroScene(
     // Files fall and bounce.
     for (const d of drops) {
       if (d.state === 'falling') {
+        d.t += dt;
+        d.obj.scale.setScalar(0.6 * Math.min(1, d.t / 0.25));
         d.vel.y -= 18 * dt;
         d.obj.position.addScaledVector(d.vel, dt);
         d.obj.rotation.x *= 0.96;
