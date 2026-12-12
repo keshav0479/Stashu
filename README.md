@@ -14,7 +14,7 @@
 </div>
 
 <p align="center">
-  <img src="docs/screenshots/home.jpg" alt="Stashu home page: a paper squirrel stashes files on a floating island" width="900">
+  <img src="docs/screenshots/home.jpg" alt="Stashu squirrel holding a locked folder above an alpine valley" width="900">
 </p>
 <p align="center">
   <img src="docs/screenshots/buyer.jpg" alt="Buyer page with a free sample and a Lightning invoice" width="440">
@@ -128,7 +128,7 @@ Manifests do NOT protect against a link holder republishing their contents.
 | Layer      | Technology                                |
 | ---------- | ----------------------------------------- |
 | Frontend   | React 19, Vite, TypeScript, TailwindCSS 4 |
-| Home page  | three.js, loaded only on the home page    |
+| Home page  | CSS animation and a Canvas 2D game        |
 | Backend    | Hono, TypeScript, better-sqlite3          |
 | Database   | SQLite with WAL mode and foreign keys     |
 | Storage    | Blossom                                   |
@@ -266,7 +266,7 @@ wallet seed can't be decrypted without the key. To update, `git pull` and rerun 
 - [x] Storefront publishing controls
 - [x] Verified Peek for text-like files
 - [x] Public machine-readable manifest per stash
-- [x] Cut-paper redesign of every page, with a playable home page
+- [x] Pixel art redesign with a buyer demo, day and night modes and a playable homepage
 - [ ] Pay what you want, plus editing, unpublishing and deleting stashes
 - [ ] A dollar estimate next to sat prices
 - [ ] A buyer library that keeps purchases across devices, with no account
@@ -295,6 +295,6 @@ guidelines.
 
 MIT
 
-Fonts are licensed under the SIL Open Font License 1.1: Bricolage Grotesque and
-Outfit in `client/public/fonts`, and the Outfit faces in `server/assets/fonts`
-used to render share card images. Each folder has the license text.
+The site uses Jersey 10 and DM Sans in `client/public/fonts`. Share cards use
+Outfit in `server/assets/fonts`. All three typefaces are licensed under the
+SIL Open Font License 1.1. Each directory includes the license text.

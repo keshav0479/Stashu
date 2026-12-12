@@ -4,6 +4,7 @@ import { getRecoveryToken, acknowledgeRecovery } from '../lib/identity';
 import { useToast } from './useToast';
 import { copyToClipboard } from '../lib/clipboard';
 import { SiteHeader } from './SiteHeader';
+import { RecoveryKey } from './RecoveryKey';
 import { KeyArt } from './art';
 import './account.css';
 
@@ -37,29 +38,27 @@ export function RecoveryTokenModal({ onComplete }: RecoveryTokenModalProps) {
   };
 
   return (
-    <div className="account-page">
+    <div className="scenic-page">
       <SiteHeader compact bare />
       <main className="account-layout">
         <div className="account-intro">
+          <KeyArt className="account-key-art" />
           <h1>
-            First, save
-            <br />
-            your recovery key.
+            Save your
+            <br /> recovery key.
           </h1>
           <p className="account-description">
-            It’s your login. There is no email or password. Keep it in a password manager.
+            This key is your login. Keep it in a password manager so you can access your stashes on
+            any device.
           </p>
-          <KeyArt className="account-key-art" />
         </div>
 
         <section className="account-card" aria-labelledby="recovery-title">
           <h2 id="recovery-title">Your recovery key</h2>
 
           <div className="account-token">
-            <div className="font-mono text-sm text-ink break-all select-all leading-relaxed">
-              {revealed
-                ? recoveryToken
-                : '••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••'}
+            <div className="font-mono text-sm text-ink leading-relaxed">
+              <RecoveryKey value={recoveryToken} revealed={revealed} />
             </div>
             <button
               type="button"
@@ -84,7 +83,8 @@ export function RecoveryTokenModal({ onComplete }: RecoveryTokenModalProps) {
           <div className="account-warning">
             <AlertTriangle className="w-5 h-5 shrink-0" aria-hidden="true" />
             <p>
-              <strong>Never share it.</strong> Lose it and nobody can get your earnings back.
+              <strong>Never share it.</strong> If you lose it, we can’t restore access to your
+              earnings.
             </p>
           </div>
 

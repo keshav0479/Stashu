@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { SiteHeader } from './SiteHeader';
 import { StatePage } from './StatePage';
-import { EmptyFolderArt, StateArt } from './art';
+import { EmptyFolderArt, FileArt, StateArt } from './art';
 import './pages.css';
 import { decode } from 'nostr-tools/nip19';
 import { getSellerStorefront } from '../lib/api';
@@ -144,8 +144,7 @@ export function StorefrontPage() {
         <div className="page-head">
           <div className="seller-plate">
             <span className="seller-avatar" aria-hidden="true">
-              <img src="/art/sticker.webp" alt="" />
-              <img src="/art/acorn.webp" alt="" />
+              <img src="/art/valley/shop.webp" alt="" />
             </span>
             <div>
               <h1 className="page-title">Stashes</h1>
@@ -170,7 +169,7 @@ export function StorefrontPage() {
                   {stash.previewUrl ? (
                     <img src={stash.previewUrl} alt="" />
                   ) : (
-                    <StateArt kind="locked" />
+                    <FileArt fileName={stash.fileName} />
                   )}
                 </div>
                 <div className="shop-card-body">

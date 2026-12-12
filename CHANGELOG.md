@@ -8,15 +8,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- New home page: a 3D paper island where the Stashu squirrel stashes files (click it or drop a real file on it), a scroll story that shows a sale from seal to unlock, and a short "Stash run" game
-- Paper illustrations for empty, expired, broken and not-found states, a new favicon and a new share card
+- A pixel art valley with day and night views, a tappable squirrel and a 20-second Stash Run game
+- A buyer demo that unlocks a downloadable wallpaper with demo sats
+- A live buyer preview and file illustrations shared across the seller form, storefront and checkout
 - Public machine-readable manifest endpoint per stash
 - Configurable per-stash re-download window, so sellers decide how long a buyer can come back
 
 ### Changed
 
-- Every page redesigned to match the new home: one pill button style, chunky titles, cut-paper art and plainer, shorter wording
-- Pages load lighter: web fonts instead of TTF files, and the home page's 3D scene and game load only on the home page
+- Redesigned the seller dashboard, settings, recovery, checkout and link previews to match the homepage
+- Dropping a file on the homepage opens the seller form with the file selected, including after recovery key setup
+- The homepage uses self-hosted fonts and loads the game as it approaches the viewport
 - Restore shows a wrong key under the field instead of a short popup, and warns before replacing the account in this browser
 - The withdraw confirmation shows what stays in your balance when you pay a smaller invoice
 - Verified Peek is now bound to the sealed stash package, so a preview cannot be swapped for one taken from different content
@@ -24,6 +26,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Empty files and multiple dropped files are flagged before upload
+- Hidden recovery keys wrap on narrow WebKit screens
 - A raw parser error showed on every page when the API answered with an HTML error page
 - A long description with no spaces made the buyer page thousands of pixels wide
 - The share link on the sell success screen made phones scroll sideways

@@ -11,7 +11,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { StatePage } from './StatePage';
-import { Acorn, LinkArt } from './art';
+import { Acorn, FileArt, LinkArt } from './art';
 import { StageList } from './StageList';
 import './pages.css';
 import { FileUploader } from './FileUploader';
@@ -218,17 +218,26 @@ function getExcerptStats(
 // Pre-computed confetti styles (module-level, generated once)
 const CONFETTI_STYLES = Array.from({ length: 40 }, (_, i) => ({
   left: `${Math.random() * 100}%`,
-  backgroundColor: ['#5b3fc4', '#f2cf5b', '#98ac81', '#c8b7e5', '#1f4a33', '#252b22'][i % 6],
+  backgroundColor: ['#4884ff', '#ffd540', '#ff7638', '#5ec6ff', '#28c688', '#121c3b'][i % 6],
   animationDelay: `${Math.random() * 1.5}s`,
   animationDuration: `${2 + Math.random() * 2}s`,
   width: `${6 + Math.random() * 8}px`,
   height: `${6 + Math.random() * 8}px`,
 }));
 
-export function SellPage() {
+export function SellPage({
+  droppedFile = null,
+  onHandoff,
+}: {
+  droppedFile?: File | null;
+  onHandoff?: (file: null) => void;
+}) {
   const stash = useStash();
   const toast = useToast();
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [selectedFile, setSelectedFile] = useState<File | null>(droppedFile);
+  useEffect(() => {
+    if (droppedFile) onHandoff?.(null);
+  }, [droppedFile, onHandoff]);
   const [peekMode, setPeekMode] = useState<PeekMode>('none');
   const [previewPreset, setPreviewPreset] = useState<PreviewPresetId>('standard');
   const [showPreviewControls, setShowPreviewControls] = useState(false);
@@ -661,7 +670,7 @@ export function SellPage() {
           <h1>
             Create a <em>stash.</em>
           </h1>
-          <p>Add a file, name it, set a price. You get a link to share.</p>
+          <p>Choose your file and set a price to get a shareable link.</p>
         </header>
         <div className="studio-layout">
           <div className="studio-form">
@@ -673,6 +682,7 @@ export function SellPage() {
               {/* File Upload */}
               <div className="mb-8">
                 <FileUploader
+                  selectedFile={selectedFile}
                   onFileSelect={handleFileSelect}
                   onFileClear={handleFileClear}
                   disabled={stash.status !== 'idle'}
@@ -717,7 +727,7 @@ export function SellPage() {
                                 setSelectedExcerpt(null);
                               }
                             }}
-                            className={`rounded-full border-2 px-4 py-3 text-center transition-colors ${
+                            className={`rounded-xl border-2 px-4 py-3 text-center transition-colors ${
                               peekMode === option.value
                                 ? 'border-ink bg-ink text-paper'
                                 : 'border-line bg-paper text-muted hover:border-ink hover:text-ink'
@@ -758,7 +768,7 @@ export function SellPage() {
                                             setPreviewPreset(presetId);
                                             setPreviewError(null);
                                           }}
-                                          className={`rounded-full border-2 px-4 py-2 text-center transition-colors max-[480px]:min-h-11 ${
+                                          className={`rounded-xl border-2 px-4 py-2 text-center transition-colors max-[480px]:min-h-11 ${
                                             previewPreset === presetId
                                               ? 'border-ink bg-ink text-paper'
                                               : 'border-line text-muted hover:border-ink hover:text-ink'
@@ -798,7 +808,7 @@ export function SellPage() {
                                   key={option.value}
                                   type="button"
                                   onClick={() => applyQuickExcerpt(option.value)}
-                                  className={`rounded-full border-2 px-4 py-1.5 max-[480px]:min-h-11 text-sm font-medium transition-colors ${
+                                  className={`rounded-xl border-2 px-4 py-1.5 max-[480px]:min-h-11 text-sm font-medium transition-colors ${
                                     quickExcerptPosition === option.value
                                       ? 'border-ink bg-ink text-paper'
                                       : 'border-line text-ink hover:border-ink hover:text-ink'
@@ -977,7 +987,7 @@ export function SellPage() {
                         type="button"
                         aria-pressed={downloadWindowSeconds === option.value}
                         onClick={() => setDownloadWindowSeconds(option.value)}
-                        className={`rounded-full border-2 px-4 py-3 text-center text-sm font-semibold transition-colors ${
+                        className={`rounded-xl border-2 px-4 py-3 text-center text-sm font-semibold transition-colors ${
                           downloadWindowSeconds === option.value
                             ? 'border-ink bg-ink text-paper'
                             : 'border-line bg-paper text-muted hover:border-ink hover:text-ink'
@@ -997,8 +1007,7 @@ export function SellPage() {
               {sealing && (
                 <div className="sealing" ref={sealingRef}>
                   <div className="sealing-art" aria-hidden="true">
-                    <img className="sealing-sheet" src="/art/sheet-lilac.webp" alt="" />
-                    <img className="sealing-envelope" src="/art/envelope.webp" alt="" />
+                    <img src="/art/valley/letter.webp" alt="" />
                   </div>
                   <div>
                     <p className="sealing-title">Creating your stash</p>
@@ -1053,19 +1062,22 @@ export function SellPage() {
             <div className="studio-receipt">
               <div className="receipt-topline">
                 <Acorn size={20} />
-                <span>WHAT BUYERS SEE</span>
+                <span>Buyer preview</span>
               </div>
-              <img className="receipt-envelope" src="/art/envelope.webp" alt="" />
-              <h2>{title || 'Untitled stash'}</h2>
+              <div className="receipt-cover">
+                <FileArt fileName={selectedFile?.name} />
+              </div>
+              <h2>{title.trim() || 'Untitled stash'}</h2>
+              {description.trim() && <p className="receipt-description">{description}</p>}
               <div className="receipt-price">
-                <span>PRICE</span>
+                <span>Price</span>
                 <strong className={isValidPrice(price) && price.length > 9 ? 'is-long' : undefined}>
                   {isValidPrice(price) ? Number(price).toLocaleString() : '—'} <small>sats</small>
                 </strong>
               </div>
               <div className="receipt-peek">
-                <span>{receiptPeek ? 'FREE SAMPLE' : 'NO SAMPLE'}</span>
-                {receiptPeek && <p>{receiptPeek}</p>}
+                <span>{receiptPeek ? 'Free sample' : 'No sample'}</span>
+                {receiptPeek && <p tabIndex={0}>{receiptPeek}</p>}
               </div>
             </div>
             <div className="studio-payment-note">

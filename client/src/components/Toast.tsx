@@ -68,7 +68,7 @@ function ToastItem({ toast }: { toast: Toast }) {
     <div
       className={`${styles[toast.type].shell} ${toast.exiting ? 'toast-exit' : 'toast-enter'}
                   pointer-events-auto flex w-full max-w-sm items-center gap-3
-                  rounded-xl border-[1.5px] border-ink! px-4 py-3 shadow-[4px_5px_0_#252b22]`}
+                  rounded-xl border-[1.5px] border-ink! px-4 py-3 shadow-[4px_5px_0_var(--shadow)]`}
     >
       <span
         className={`${styles[toast.type].icon} flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border`}

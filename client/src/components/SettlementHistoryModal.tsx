@@ -42,7 +42,7 @@ export function SettlementHistoryModal({ settlements, onClose }: SettlementHisto
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-ink/35 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0b153c80] backdrop-blur-sm"
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
@@ -53,7 +53,7 @@ export function SettlementHistoryModal({ settlements, onClose }: SettlementHisto
         role="dialog"
         aria-modal="true"
         aria-label="Withdrawals"
-        className="bg-surface border-[2.5px] border-ink rounded-[22px] w-full max-w-lg max-h-[80vh] flex flex-col shadow-[0_6px_0_#252b22]"
+        className="bg-surface border-2 border-[var(--outline)] rounded-2xl w-full max-w-lg max-h-[80vh] flex flex-col shadow-[0_6px_0_var(--shadow)]"
       >
         {/* Header */}
         <div className="p-6 pb-2 flex items-center justify-between shrink-0">

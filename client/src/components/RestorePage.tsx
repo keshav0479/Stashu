@@ -33,19 +33,18 @@ export function RestorePage() {
   };
 
   return (
-    <div className="account-page">
+    <div className="scenic-page">
       <SiteHeader compact />
       <main className="account-layout">
         <div className="account-intro">
+          <KeyArt className="account-key-art" />
           <h1>
-            Restore
-            <br />
-            your account.
+            Restore your
+            <br /> account.
           </h1>
           <p className="account-description">
-            Paste your recovery key to get back your stashes and earnings.
+            Use your recovery key to access your stashes and earnings on this device.
           </p>
-          <KeyArt className="account-key-art" />
         </div>
 
         <section className="account-card" aria-label="Restore">
@@ -78,7 +77,7 @@ export function RestorePage() {
             <p>
               {hasIdentity()
                 ? 'This replaces the account in this browser. Save its key first.'
-                : 'You got it when you made your first stash.'}
+                : 'Use the key you saved when you created your first stash.'}
             </p>
           </div>
 

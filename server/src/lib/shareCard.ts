@@ -32,14 +32,10 @@ const MAX_TITLE_LINES = 2;
 
 // Brand palette, kept in step with client/src/index.css.
 const COLORS = {
-  bg: '#020617',
-  glowWarm: '#f97316',
-  glowCool: '#6366f1',
-  textPrimary: '#f8fafc',
-  textSecondary: '#94a3b8',
-  textMuted: '#64748b',
-  accent: '#f97316',
-  hairline: '#1e293b',
+  bg: '#130e5a',
+  textPrimary: '#fffdf1',
+  textSecondary: '#e0e8ff',
+  accent: '#ffda4b',
 };
 
 const moduleDir = path.dirname(fileURLToPath(import.meta.url));
@@ -68,7 +64,6 @@ const LOGO_PATH = resolveFirstExisting([
 type ResvgModule = typeof import('@resvg/resvg-js');
 
 let resvgModule: ResvgModule | null | undefined;
-let logoDataUri: string | null | undefined;
 
 async function loadResvg(): Promise<ResvgModule | null> {
   if (resvgModule !== undefined) return resvgModule;
@@ -90,20 +85,20 @@ async function loadResvg(): Promise<ResvgModule | null> {
   return resvgModule;
 }
 
-/** The squirrel mark, inlined so resvg needs no network or image resolver. */
-function getLogoDataUri(): string | null {
-  if (logoDataUri !== undefined) return logoDataUri;
-
+/** Inline local artwork so resvg needs no network or image resolver. */
+function inlinePng(file: string | null): string | null {
+  if (!file) return null;
   try {
-    logoDataUri = LOGO_PATH
-      ? `data:image/png;base64,${readFileSync(LOGO_PATH).toString('base64')}`
-      : null;
+    return `data:image/png;base64,${readFileSync(file).toString('base64')}`;
   } catch {
-    logoDataUri = null;
+    return null;
   }
-
-  return logoDataUri;
 }
+
+const logo = inlinePng(LOGO_PATH);
+// resvg can't decode the site's WebP files. A half-size indexed PNG keeps
+// the pixel grid crisp and the rendered card small.
+const valley = inlinePng(FONT_DIR && path.resolve(FONT_DIR, '../valley.png'));
 
 /** True once resvg and the fonts have loaded, so callers can advertise a card. */
 export async function isCardRendererAvailable(): Promise<boolean> {
@@ -334,36 +329,32 @@ export function buildCardSvg(content: CardContent): string {
 
   // Pin the title block's baseline to the bottom so one- and two-line titles
   // both sit above the price rather than drifting.
-  const titleBottom = 368;
+  const titleBottom = 274;
   const titleTop = titleBottom - (titleLines.length - 1) * TITLE_LINE_HEIGHT;
 
   const kind = fileKind(content.fileName);
   const fileLine = [formatBytes(content.fileSize), kind].filter(Boolean).join('  ·  ');
 
-  const logo = getLogoDataUri();
   const logoEl = logo
-    ? `<image href="${logo}" x="${PADDING}" y="68" width="64" height="64" />`
+    ? `<image href="${logo}" x="${PADDING - 4}" y="48" width="68" height="68" />`
     : '';
-  const wordmarkX = logo ? PADDING + 84 : PADDING;
+  const wordmarkX = logo ? PADDING + 76 : PADDING;
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" viewBox="0 0 ${CARD_WIDTH} ${CARD_HEIGHT}">
   <defs>
-    <radialGradient id="warm" cx="0.82" cy="0.12" r="0.75">
-      <stop offset="0" stop-color="${COLORS.glowWarm}" stop-opacity="0.26" />
-      <stop offset="1" stop-color="${COLORS.glowWarm}" stop-opacity="0" />
-    </radialGradient>
-    <radialGradient id="cool" cx="0.08" cy="0.95" r="0.7">
-      <stop offset="0" stop-color="${COLORS.glowCool}" stop-opacity="0.2" />
-      <stop offset="1" stop-color="${COLORS.glowCool}" stop-opacity="0" />
-    </radialGradient>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop offset="0.66" stop-color="${COLORS.bg}" stop-opacity="0.38"/>
+      <stop offset="0.8" stop-color="${COLORS.bg}" stop-opacity="0"/>
+    </linearGradient>
   </defs>
 
   <rect width="${CARD_WIDTH}" height="${CARD_HEIGHT}" fill="${COLORS.bg}" />
-  <rect width="${CARD_WIDTH}" height="${CARD_HEIGHT}" fill="url(#warm)" />
-  <rect width="${CARD_WIDTH}" height="${CARD_HEIGHT}" fill="url(#cool)" />
+  ${valley ? `<image href="${valley}" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" image-rendering="optimizeSpeed"/>` : ''}
+  <rect width="${CARD_WIDTH}" height="${CARD_HEIGHT}" fill="url(#sky)" />
 
   ${logoEl}
-  ${textEl('STASHU', wordmarkX, 112, 30, 700, COLORS.accent, ' letter-spacing="3.5"')}
+  ${textEl('Stashu', wordmarkX, 96, 42, 700, COLORS.textPrimary)}
+  ${textEl(fileLine, CARD_WIDTH - PADDING, 92, 29, 400, COLORS.textSecondary, ' text-anchor="end"')}
 
   ${titleLines
     .map((line, index) =>
@@ -378,11 +369,8 @@ export function buildCardSvg(content: CardContent): string {
     )
     .join('\n  ')}
 
-  ${textEl(formatSats(content.priceSats), PADDING, 480, 76, 700, COLORS.accent)}
-  ${textEl(fileLine, PADDING, 536, 30, 400, COLORS.textSecondary)}
-
-  <rect x="${PADDING}" y="566" width="${contentWidth}" height="1" fill="${COLORS.hairline}" />
-  ${textEl('Pay with Lightning or Cashu to unlock', PADDING, 600, 25, 400, COLORS.textMuted)}
+  ${textEl(formatSats(content.priceSats), PADDING, 364, 72, 700, COLORS.accent)}
+  ${textEl('Pay with Lightning or Cashu to unlock', PADDING, 416, 28, 400, COLORS.textPrimary)}
 </svg>`;
 }
 

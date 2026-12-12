@@ -170,7 +170,7 @@ export function WithdrawModal({ totalSats, onClose, onSuccess }: WithdrawModalPr
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-ink/35 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0b153c80] backdrop-blur-sm"
       onClick={(event) => {
         if (event.target === event.currentTarget && step !== 'processing') handleClose();
       }}
@@ -181,7 +181,7 @@ export function WithdrawModal({ totalSats, onClose, onSuccess }: WithdrawModalPr
         role="dialog"
         aria-modal="true"
         aria-label="Withdraw"
-        className="bg-surface border-[2.5px] border-ink rounded-[22px] max-w-md w-full max-h-[90dvh] overflow-y-auto p-6 shadow-[0_6px_0_#252b22]"
+        className="bg-surface border-2 border-[var(--outline)] rounded-2xl max-w-md w-full max-h-[90dvh] overflow-y-auto p-6 shadow-[0_6px_0_var(--shadow)]"
       >
         {/* Header */}
         <div className="flex items-center justify-between mb-6">
@@ -346,7 +346,7 @@ export function WithdrawModal({ totalSats, onClose, onSuccess }: WithdrawModalPr
 
             <button
               onClick={handleClose}
-              className="w-full py-3 bg-success hover:bg-success/90 text-white rounded-xl font-semibold transition-colors"
+              className="w-full py-3 bg-success hover:bg-success/90 text-surface rounded-xl font-semibold transition-colors"
             >
               Done
             </button>

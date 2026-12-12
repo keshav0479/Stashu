@@ -28,6 +28,7 @@ import {
 import { useToast } from './useToast';
 import { copyToClipboard } from '../lib/clipboard';
 import { SiteHeader } from './SiteHeader';
+import { RecoveryKey } from './RecoveryKey';
 import { StatePage } from './StatePage';
 import { EmptyFolderArt } from './art';
 import './pages.css';
@@ -439,7 +440,7 @@ export function SettingsPage() {
                       Safe to share. It’s in your storefront link.
                     </p>
                     <div className="flex items-center gap-3">
-                      <div className="flex-1 bg-paper border border-line rounded-xl p-4 font-mono text-sm text-ink break-all select-all">
+                      <div className="flex-1 min-w-0 bg-paper border border-line rounded-xl p-4 font-mono text-sm text-ink break-all wrap-anywhere select-all">
                         {identity.npub}
                       </div>
                       <button
@@ -469,10 +470,8 @@ export function SettingsPage() {
                     </p>
 
                     <div className="flex items-center gap-3 mb-3">
-                      <div className="flex-1 bg-paper border border-line rounded-xl p-4 font-mono text-sm text-ink break-all">
-                        {nsecRevealed
-                          ? identity.nsec
-                          : '••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••'}
+                      <div className="flex-1 min-w-0 bg-paper border border-line rounded-xl p-4 font-mono text-sm text-ink">
+                        <RecoveryKey value={identity.nsec} revealed={nsecRevealed} />
                       </div>
                       <button
                         onClick={() => handleCopy(identity.nsec, 'Recovery key')}
@@ -490,6 +489,7 @@ export function SettingsPage() {
 
                     <button
                       onClick={() => setNsecRevealed(!nsecRevealed)}
+                      aria-pressed={nsecRevealed}
                       className="text-sm text-muted hover:text-ink transition-colors flex items-center gap-1.5 max-[480px]:min-h-11"
                     >
                       {nsecRevealed ? (
@@ -654,9 +654,9 @@ export function SettingsPage() {
             className="settings-art"
             src={
               {
-                payments: '/art/tag.webp',
-                account: '/art/key.webp',
-                advanced: '/art/folder-back.webp',
+                payments: '/art/valley/earnings.webp',
+                account: '/art/valley/account.webp',
+                advanced: '/art/valley/advanced.webp',
               }[activeTab]
             }
             alt=""

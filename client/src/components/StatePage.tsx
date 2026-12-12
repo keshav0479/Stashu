@@ -13,7 +13,7 @@ interface StatePageProps {
 /** Full-page message: not found, error, success, expired. */
 export function StatePage({ art, title, children, actions }: StatePageProps) {
   return (
-    <div className="page">
+    <div className="scenic-page">
       <SiteHeader compact />
       <main className="state-page">
         <div className="state-box">
@@ -29,11 +29,11 @@ export function StatePage({ art, title, children, actions }: StatePageProps) {
 
 export function LoadingPage({ label }: { label: string }) {
   return (
-    <div className="page">
+    <div className="scenic-page">
       <SiteHeader compact />
       <main className="state-page">
         <p className="state-loading" role="status">
-          <Mascot busy />
+          <Mascot />
           {label}
         </p>
       </main>

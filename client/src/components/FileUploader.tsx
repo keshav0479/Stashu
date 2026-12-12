@@ -1,39 +1,14 @@
-import { useState, useCallback, useMemo, useEffect, type DragEvent, type ChangeEvent } from 'react';
-import {
-  ArrowUpRight,
-  FileText,
-  FileImage,
-  FileVideo,
-  FileAudio,
-  FileArchive,
-  FileCode,
-  File as FileIcon,
-  CheckCircle2,
-  X,
-} from 'lucide-react';
+import { useState, useCallback, useEffect, useRef, type DragEvent, type ChangeEvent } from 'react';
+import { MAX_FILE_MB, fileSizeError } from '../lib/fileSize';
+import { ArrowUpRight, CheckCircle2, X } from 'lucide-react';
+import { FileArt } from './art';
 
 interface FileUploaderProps {
+  selectedFile: File | null;
   onFileSelect: (file: File) => void;
   onFileClear?: () => void;
   disabled?: boolean;
   maxSizeMB?: number;
-}
-
-function getFileIcon(type: string) {
-  if (type.startsWith('image/')) return <FileImage className="w-6 h-6 text-brand" />;
-  if (type.startsWith('video/')) return <FileVideo className="w-6 h-6 text-brand" />;
-  if (type.startsWith('audio/')) return <FileAudio className="w-6 h-6 text-brand" />;
-  if (type === 'application/pdf') return <FileText className="w-6 h-6 text-danger" />;
-  if (type.includes('zip') || type.includes('tar') || type.includes('rar') || type.includes('7z'))
-    return <FileArchive className="w-6 h-6 text-warning" />;
-  if (
-    type.includes('json') ||
-    type.includes('xml') ||
-    type.includes('javascript') ||
-    type.includes('html')
-  )
-    return <FileCode className="w-6 h-6 text-success" />;
-  return <FileIcon className="w-6 h-6 text-muted" />;
 }
 
 function formatSize(bytes: number): string {
@@ -43,52 +18,34 @@ function formatSize(bytes: number): string {
 }
 
 export function FileUploader({
+  selectedFile,
   onFileSelect,
   onFileClear,
   disabled = false,
-  maxSizeMB = 50,
+  maxSizeMB = MAX_FILE_MB,
 }: FileUploaderProps) {
   const [isDragging, setIsDragging] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
 
-  // Generate image preview URL (memoized, cleaned up via effect)
-  const preview = useMemo(() => {
-    if (!selectedFile || !selectedFile.type.startsWith('image/')) return null;
-    return URL.createObjectURL(selectedFile);
-  }, [selectedFile]);
+  const thumbnail = useRef<HTMLImageElement>(null);
 
   useEffect(() => {
-    return () => {
-      if (preview) URL.revokeObjectURL(preview);
-    };
-  }, [preview]);
-
-  const validateFile = useCallback(
-    (file: File): boolean => {
-      const maxBytes = maxSizeMB * 1024 * 1024;
-      if (file.size > maxBytes) {
-        setError(`That file is over ${maxSizeMB} MB.`);
-        return false;
-      }
-      setError(null);
-      return true;
-    },
-    [maxSizeMB]
-  );
+    if (!selectedFile || !thumbnail.current) return;
+    const url = URL.createObjectURL(selectedFile);
+    thumbnail.current.src = url;
+    return () => URL.revokeObjectURL(url);
+  }, [selectedFile]);
 
   const handleFile = useCallback(
     (file: File) => {
-      if (validateFile(file)) {
-        setSelectedFile(file);
-        onFileSelect(file);
-      }
+      const sizeError = fileSizeError(file, maxSizeMB);
+      setError(sizeError);
+      if (!sizeError) onFileSelect(file);
     },
-    [validateFile, onFileSelect]
+    [maxSizeMB, onFileSelect]
   );
 
   const clearFile = () => {
-    setSelectedFile(null);
     setError(null);
     onFileClear?.();
   };
@@ -109,7 +66,9 @@ export function FileUploader({
     if (disabled) return;
 
     const files = e.dataTransfer.files;
-    if (files.length > 0) {
+    if (files.length > 1) {
+      setError('Drop one file at a time.');
+    } else if (files.length) {
       handleFile(files[0]);
     }
   };
@@ -140,12 +99,12 @@ export function FileUploader({
 
           <div className="flex items-center gap-4">
             {/* Thumbnail or icon */}
-            {preview ? (
+            {fileType.startsWith('image/') ? (
               <div className="w-16 h-16 rounded-xl overflow-hidden border border-line shrink-0">
-                <img src={preview} alt="" className="w-full h-full object-cover" />
+                <img ref={thumbnail} alt="" className="w-full h-full object-cover" />
               </div>
             ) : (
-              <div className="studio-selected-icon">{getFileIcon(fileType)}</div>
+              <FileArt className="studio-selected-icon" fileName={selectedFile.name} />
             )}
 
             {/* File info */}
@@ -163,7 +122,11 @@ export function FileUploader({
             </div>
           </div>
         </div>
-        {error && <p className="mt-3 text-danger text-sm text-center">{error}</p>}
+        {error && (
+          <p role="alert" className="mt-3 text-danger text-sm text-center">
+            {error}
+          </p>
+        )}
       </div>
     );
   }
@@ -187,22 +150,30 @@ export function FileUploader({
         />
 
         <div className="dropzone-content">
-          <div className="dropzone-paper-stack" aria-hidden="true">
-            <span />
-            <span />
-            <FileIcon size={30} strokeWidth={1.3} />
-          </div>
-          <p className="dropzone-title">{isDragging ? 'Drop it.' : 'Drop a file here.'}</p>
+          <img
+            src="/art/valley/folder.webp"
+            className="dropzone-art"
+            width="88"
+            height="88"
+            alt=""
+          />
+          <p className="dropzone-title">
+            {isDragging ? 'Release to add your file' : 'Drop a file here'}
+          </p>
           <span className="dropzone-browse">
             or browse your files <ArrowUpRight size={15} />
           </span>
           <p id="file-size-hint" className="dropzone-hint">
-            Any file. Up to {maxSizeMB} MB.
+            Any format up to {maxSizeMB} MB
           </p>
         </div>
       </div>
 
-      {error && <p className="mt-3 text-danger text-sm text-center">{error}</p>}
+      {error && (
+        <p role="alert" className="mt-3 text-danger text-sm text-center">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

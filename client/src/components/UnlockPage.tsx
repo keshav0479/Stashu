@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { SiteHeader } from './SiteHeader';
 import { LoadingPage, StatePage } from './StatePage';
-import { OpenedArt, StateArt } from './art';
+import { FileArt, OpenedArt, StateArt } from './art';
 import { StageList } from './StageList';
 import './pages.css';
 import { pendingTokenKey, useUnlock } from '../lib/useUnlock';
@@ -519,7 +519,11 @@ export function UnlockPage() {
       <SiteHeader compact />
       <main className="page-main buy-layout">
         <div className="min-w-0">
-          <StateArt className="buy-art" kind={previewProofInvalid ? 'broken' : 'locked'} />
+          {previewProofInvalid ? (
+            <StateArt className="buy-art" kind="broken" />
+          ) : (
+            <FileArt className="buy-art" fileName={unlock.stash?.fileName} />
+          )}
           <h1 className="page-title">{unlock.stash?.title}</h1>
           {unlock.stash?.description && <p className="page-lede">{unlock.stash.description}</p>}
 

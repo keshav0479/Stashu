@@ -30,6 +30,12 @@ import type {
 
 type LoadingState = 'loading' | 'ready' | 'error' | 'no-identity';
 
+/** Keep long totals on a single line. DM Sans tabular digits take about 0.6em each. */
+function Figure({ value }: { value: number }) {
+  const text = value.toLocaleString();
+  return <span style={{ fontSize: `min(1em, ${150 / text.length}cqi)` }}>{text}</span>;
+}
+
 export function DashboardPage() {
   const [state, setState] = useState<LoadingState>(() =>
     hasIdentity() ? 'loading' : 'no-identity'
@@ -241,6 +247,7 @@ export function DashboardPage() {
 
         <section className="ledger" aria-label="Earnings">
           <div className="ledger-cell">
+            <img alt="" src="/art/valley/sats.webp" width={86} height={86} />
             <p className="ledger-label">
               Total earned
               <button
@@ -253,19 +260,21 @@ export function DashboardPage() {
               </button>
             </p>
             <p className="ledger-value">
-              {totalRevenue.toLocaleString()}
+              <Figure value={totalRevenue} />
               <small>sats</small>
             </p>
           </div>
           <div className="ledger-cell">
+            <img alt="" src="/art/valley/chest.webp" width={86} height={86} />
             <p className="ledger-label">Ready to withdraw</p>
             <p className="ledger-value">
-              {availableBalance.toLocaleString()}
+              <Figure value={availableBalance} />
               <small>sats</small>
             </p>
             {hasEarnings && (
-              <p className="text-xs mt-1 text-[#565f4e]">
-                {data!.earnings.tokens.length} unclaimed token(s)
+              <p className="text-xs mt-1 text-muted">
+                {data!.earnings.tokens.length} unclaimed{' '}
+                {data!.earnings.tokens.length === 1 ? 'token' : 'tokens'}
               </p>
             )}
           </div>
@@ -320,7 +329,7 @@ export function DashboardPage() {
               return (
                 <article key={stash.id} className="stash-card">
                   <div className="stash-card-top">
-                    <img src="/art/envelope.webp" alt="" />
+                    <img src="/art/valley/folder.webp" alt="" />
                     <div className="min-w-0">
                       <h2 title={stash.title}>{stash.title}</h2>
                       <p className="stash-row-meta">
@@ -339,11 +348,15 @@ export function DashboardPage() {
                     <dl className="stash-stats">
                       <div>
                         <dt>Sales</dt>
-                        <dd>{stash.unlockCount}</dd>
+                        <dd>
+                          <Figure value={stash.unlockCount} />
+                        </dd>
                       </div>
                       <div>
                         <dt>Earned</dt>
-                        <dd>{stash.totalEarned.toLocaleString()}</dd>
+                        <dd>
+                          <Figure value={stash.totalEarned} />
+                        </dd>
                       </div>
                     </dl>
                   )}
